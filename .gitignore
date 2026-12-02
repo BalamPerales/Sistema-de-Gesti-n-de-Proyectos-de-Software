@@ -1,0 +1,11 @@
+.env
+.env.*
+!.env.example
+**/vendor/
+**/node_modules/
+**/dist/
+**/build/
+**/.DS_Store
+backend/storage/*.key
+backend/public/hot
+backend/public/storage

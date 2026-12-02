@@ -1,0 +1,65 @@
+services:
+  laravel:
+    build:
+      context: ./backend
+    container_name: sgp_laravel
+    working_dir: /var/www/html
+    volumes:
+      - ./backend:/var/www/html
+    ports:
+      - "8000:8000"
+    environment:
+      DB_CONNECTION: mariadb
+      DB_HOST: mariadb
+      DB_PORT: "3306"
+      DB_DATABASE: sgp_db
+      DB_USERNAME: sgp_user
+      DB_PASSWORD: sgp_pass
+    depends_on:
+      mariadb:
+        condition: service_healthy
+    command:
+      - sh
+      - -c
+      - |
+        if [ -f artisan ]; then
+          php artisan serve --host=0.0.0.0 --port=8000
+        else
+          echo "Inicializa Laravel en ./backend"
+          sleep infinity
+        fi
+
+  react:
+    build:
+      context: ./frontend
+    container_name: sgp_react
+    working_dir: /app
+    volumes:
+      - ./frontend:/app
+    ports:
+      - "5173:5173"
+    depends_on:
+      - laravel
+
+  mariadb:
+    image: docker.io/library/mariadb:11.4
+    container_name: sgp_mariadb
+    restart: unless-stopped
+    environment:
+      MARIADB_ROOT_PASSWORD: rootpass
+      MARIADB_DATABASE: sgp_db
+      MARIADB_USER: sgp_user
+      MARIADB_PASSWORD: sgp_pass
+    volumes:
+      - mariadb_data:/var/lib/mysql
+    ports:
+      - "127.0.0.1:3307:3306"
+    healthcheck:
+      test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 15s
+
+volumes:
+  mariadb_data:
