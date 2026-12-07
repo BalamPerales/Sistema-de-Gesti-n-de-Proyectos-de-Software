@@ -1,0 +1,371 @@
+.login-page {
+  padding: 24px 16px;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(219, 234, 254, 0.68), transparent 55%),
+    #f4f6f9;
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 400px;
+  padding: 32px;
+  border-color: #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  color: #0f172a;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.07) !important;
+}
+
+.login-logo-circle {
+  display: grid;
+  width: 76px;
+  height: 76px;
+  margin: 0 auto 18px;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid #dbe3ee;
+  border-radius: 50%;
+  background: #f8fafc;
+  color: #2563eb;
+  font-size: 29px;
+}
+
+.login-logo-circle img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.login-title {
+  margin: 0 0 24px;
+  color: #0f172a;
+  font-size: 23px;
+  font-weight: 650;
+  letter-spacing: -0.5px;
+  text-align: center;
+}
+
+.login-form {
+  display: grid;
+  gap: 18px;
+}
+
+.login-form .form-label {
+  margin-bottom: 7px;
+  color: #334155;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.login-form .input-group-text {
+  min-width: 43px;
+  justify-content: center;
+  border-color: #cbd5e1;
+  background: #f8fafc;
+  color: #64748b;
+}
+
+.login-form .form-control {
+  min-height: 43px;
+  border-color: #cbd5e1;
+  color: #0f172a;
+  font-size: 13px;
+  box-shadow: none;
+}
+
+.login-form .form-control::placeholder {
+  color: #94a3b8;
+}
+
+.login-form .form-control:focus {
+  z-index: 3;
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.password-toggle {
+  min-width: 44px;
+  border-color: #cbd5e1;
+  color: #64748b;
+}
+
+.password-toggle:hover {
+  border-color: #94a3b8;
+  background: #f8fafc;
+  color: #1e3a8a;
+}
+
+.login-submit {
+  min-height: 44px;
+  margin-top: 2px;
+  font-size: 14px;
+}
+
+.recovery-link {
+  display: block;
+  width: fit-content;
+  margin: 13px auto -8px;
+  padding: 4px 8px;
+  color: #2563eb;
+  font-size: 13px;
+  text-decoration: none;
+}
+
+.recovery-link:hover {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.invalid-feedback {
+  font-size: 12px;
+}
+
+.auth-page {
+  display: flex;
+  min-height: 100vh;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px;
+  background:
+    radial-gradient(ellipse at 50% 0, rgba(219, 234, 254, 0.68), transparent 55%),
+    #f4f6f9;
+}
+
+.auth-panel {
+  width: 100%;
+  max-width: 400px;
+}
+
+.recovery-panel > .auth-brand {
+  display: flex;
+  margin: 0 auto 20px;
+}
+
+.recovery-card {
+  padding: 28px;
+  border: 1px solid #e2e8f0;
+  border-radius: 12px;
+  background: #ffffff;
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.07);
+}
+
+.recovery-icon {
+  display: grid;
+  width: 42px;
+  height: 42px;
+  margin: 0 auto 16px;
+  place-items: center;
+  border: 1px solid #dbeafe;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.recovery-card .eyebrow {
+  color: #64748b;
+  font-size: 10px;
+  font-weight: 700;
+  text-align: center;
+}
+
+.recovery-card h1 {
+  margin: 10px 0;
+  color: #0f172a;
+  font-size: 23px;
+  text-align: center;
+}
+
+.recovery-card > p {
+  margin: 0 0 20px;
+  color: #64748b;
+  font-size: 13px;
+  line-height: 1.65;
+  text-align: center;
+}
+
+.auth-form {
+  display: grid;
+  gap: 14px;
+}
+
+.form-field {
+  display: grid;
+  gap: 7px;
+  color: #334155;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.input-wrap {
+  display: flex;
+  min-height: 43px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 7px;
+  background: #ffffff;
+  color: #64748b;
+}
+
+.input-wrap:focus-within {
+  border-color: #60a5fa;
+  box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.12);
+}
+
+.input-wrap--error {
+  border-color: #dc2626;
+}
+
+.input-wrap input {
+  width: 100%;
+  min-width: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: #0f172a;
+  font-size: 13px;
+}
+
+.input-wrap input::placeholder {
+  color: #94a3b8;
+}
+
+.field-error {
+  color: #b91c1c;
+  font-size: 11px;
+}
+
+.form-alert,
+.form-success {
+  padding: 10px 12px;
+  border: 1px solid #fecaca;
+  border-radius: 7px;
+  background: #fef2f2;
+  color: #b91c1c;
+  font-size: 12px;
+}
+
+.form-success {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+  color: #166534;
+}
+
+.primary-button {
+  min-height: 43px;
+  border: 1px solid #1d4ed8;
+  border-radius: 7px;
+  background: #2563eb;
+  color: #ffffff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.primary-button:hover:not(:disabled) {
+  background: #1d4ed8;
+}
+
+.back-to-login {
+  display: block;
+  margin-top: 17px;
+  color: #2563eb;
+  font-size: 12px;
+  text-align: center;
+  text-decoration: none;
+}
+
+.back-to-login:hover {
+  text-decoration: underline;
+}
+
+.module-placeholder {
+  position: relative;
+  min-height: 390px;
+  overflow: hidden;
+  padding: 42px;
+  border: 1px solid #e2e8f0;
+  border-radius: 14px;
+  background:
+    radial-gradient(ellipse at 90% 0, rgba(219, 234, 254, 0.6), transparent 37%),
+    #ffffff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.045);
+}
+
+.module-placeholder::after {
+  position: absolute;
+  right: -75px;
+  bottom: -170px;
+  width: 360px;
+  height: 360px;
+  border: 1px solid rgba(37, 99, 235, 0.08);
+  border-radius: 50%;
+  box-shadow: 0 0 0 32px rgba(37, 99, 235, 0.025), 0 0 0 68px rgba(37, 99, 235, 0.018);
+  content: '';
+  pointer-events: none;
+}
+
+.module-placeholder-icon {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-bottom: 26px;
+  place-items: center;
+  border: 1px solid #bfdbfe;
+  border-radius: 12px;
+  background: #eff6ff;
+  color: #2563eb;
+}
+
+.module-placeholder h1 {
+  margin: 15px 0 9px;
+  color: #0f172a;
+  font-family: var(--font-display);
+  font-size: clamp(27px, 3vw, 38px);
+  font-weight: 700;
+  letter-spacing: -1.1px;
+}
+
+.module-placeholder > p {
+  max-width: 430px;
+  margin: 0;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.placeholder-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 28px;
+  padding: 9px 12px;
+  border: 1px solid #bbf7d0;
+  border-radius: 7px;
+  background: #f0fdf4;
+  color: #166534;
+  font-size: 10px;
+}
+
+.placeholder-status > span {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #16a34a;
+}
+
+@media (max-width: 480px) {
+  .auth-card {
+    padding: 25px 20px;
+  }
+
+  .recovery-card {
+    padding: 24px 20px;
+  }
+
+  .module-placeholder {
+    min-height: 330px;
+    padding: 28px;
+  }
+}

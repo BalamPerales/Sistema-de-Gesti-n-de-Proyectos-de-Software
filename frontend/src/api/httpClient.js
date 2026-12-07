@@ -1,0 +1,98 @@
+const fallbackResponses = {
+  'GET /dashboard/summary': {
+    projects: 12,
+    activeUsers: 28,
+    pendingCancellations: 2,
+    auditEntries: 146,
+  },
+  'GET /projects': [
+    { id: 'demo-project-1', name: 'Plataforma SGP', status: 'En progreso' },
+    { id: 'demo-project-2', name: 'Portal de clientes', status: 'Planeación' },
+  ],
+  'GET /activity': [
+    {
+      id: 'demo-activity-1',
+      description: 'Se actualizó el estado de un entregable',
+      createdAt: '2026-12-07T10:30:00.000Z',
+    },
+  ],
+}
+
+let authToken = null
+
+const getApiPath = (path) => {
+  if (path.startsWith('/api/')) return path
+  if (path === '/api') return path
+  return `/api${path.startsWith('/') ? path : `/${path}`}`
+}
+
+const readResponse = async (response) => {
+  const text = await response.text()
+  if (!text) return null
+
+  try {
+    return JSON.parse(text)
+  } catch {
+    return text
+  }
+}
+
+const getFallback = (method, path) => {
+  const fallback = fallbackResponses[`${method} ${path}`]
+  if (fallback === undefined) return null
+
+  console.warn(`[httpClient] API no disponible; usando datos demo para ${method} ${path}.`)
+  return JSON.parse(JSON.stringify(fallback))
+}
+
+const request = async (path, options = {}) => {
+  const method = (options.method ?? 'GET').toUpperCase()
+  const apiPath = getApiPath(path)
+  const fallbackPath = apiPath.replace(/^\/api(?=\/|$)/, '') || '/'
+  const headers = new Headers(options.headers ?? {})
+  headers.set('Accept', 'application/json')
+
+  if (authToken) headers.set('Authorization', `Bearer ${authToken}`)
+
+  let body = options.body
+  if (body !== undefined && !(typeof FormData !== 'undefined' && body instanceof FormData)) {
+    headers.set('Content-Type', 'application/json')
+    body = JSON.stringify(body)
+  }
+
+  try {
+    const response = await fetch(apiPath, { ...options, method, headers, body })
+    const data = await readResponse(response)
+
+    if ((response.status === 404 || response.status === 501) && fallbackResponses[`${method} ${fallbackPath}`]) {
+      return getFallback(method, fallbackPath)
+    }
+
+    if (!response.ok) {
+      const error = new Error(data?.message ?? `La solicitud falló (${response.status}).`)
+      error.status = response.status
+      error.data = data
+      throw error
+    }
+
+    return data
+  } catch (error) {
+    if (error instanceof TypeError && fallbackResponses[`${method} ${fallbackPath}`]) {
+      return getFallback(method, fallbackPath)
+    }
+
+    throw error
+  }
+}
+
+export const setAuthToken = (token) => {
+  authToken = token || null
+}
+
+export const httpClient = {
+  get: (path, options = {}) => request(path, { ...options, method: 'GET' }),
+  post: (path, body, options = {}) => request(path, { ...options, method: 'POST', body }),
+  put: (path, body, options = {}) => request(path, { ...options, method: 'PUT', body }),
+  patch: (path, body, options = {}) => request(path, { ...options, method: 'PATCH', body }),
+  delete: (path, options = {}) => request(path, { ...options, method: 'DELETE' }),
+}

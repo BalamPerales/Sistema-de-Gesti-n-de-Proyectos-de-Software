@@ -1,0 +1,102 @@
+import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom'
+import { useAuth } from '../hooks/useAuth.js'
+import { getRoleHomePath, roles } from '../constants/roles.js'
+import { DashboardLayout } from '../components/layout/DashboardLayout.jsx'
+import { ForgotPassword } from '../pages/auth/ForgotPassword.jsx'
+import { Login } from '../pages/auth/Login.jsx'
+import { ModulePlaceholder } from '../pages/shared/ModulePlaceholder.jsx'
+import { ProtectedRoute } from './ProtectedRoute.jsx'
+
+const GuestOnly = () => {
+  const { isAuthenticated, user } = useAuth()
+  return isAuthenticated
+    ? <Navigate replace to={getRoleHomePath(user?.role)} />
+    : <Outlet />
+}
+
+const HomeRedirect = () => {
+  const { isAuthenticated, user } = useAuth()
+  return <Navigate replace to={isAuthenticated ? getRoleHomePath(user?.role) : '/login'} />
+}
+
+const moduleRoutes = [
+  { path: '/admin/dashboard', title: 'Menú Principal', roles: [roles.admin] },
+  { path: '/admin/users', title: 'Usuarios y Roles', roles: [roles.admin] },
+  { path: '/admin/projects', title: 'Proyectos', roles: [roles.admin] },
+  { path: '/admin/cancellations', title: 'Solicitudes de Cancelación', roles: [roles.admin] },
+  { path: '/admin/audit', title: 'Bitácora de Auditoría', roles: [roles.admin] },
+  { path: '/project-manager/dashboard', title: 'Menú Principal', roles: [roles.projectManager] },
+  { path: '/project-manager/teams', title: 'Proyectos y Equipos', roles: [roles.projectManager] },
+  { path: '/project-manager/deliverables', title: 'Actividades y Entregables', roles: [roles.projectManager] },
+  { path: '/project-manager/hours', title: 'Horas y Avances', roles: [roles.projectManager] },
+  { path: '/project-manager/economy', title: 'Economía y Simulador', roles: [roles.projectManager] },
+  { path: '/project-manager/changes', title: 'Modificaciones', roles: [roles.projectManager] },
+  { path: '/project-manager/reports', title: 'Ficha Técnica y Reportes', roles: [roles.projectManager] },
+  { path: '/collaborator/dashboard', title: 'Menú Principal', roles: [roles.collaborator] },
+  { path: '/collaborator/projects', title: 'Mis Proyectos', roles: [roles.collaborator] },
+  { path: '/collaborator/hours', title: 'Registro de Horas y Avances', roles: [roles.collaborator] },
+  { path: '/client/dashboard', title: 'Panel General', roles: [roles.client] },
+  { path: '/client/approvals', title: 'Validaciones/Aprobaciones', roles: [roles.client] },
+  { path: '/client/billing', title: 'Reportes y Facturación', roles: [roles.client] },
+]
+
+const roleRootPaths = {
+  [roles.admin]: '/admin',
+  [roles.projectManager]: '/pm',
+  [roles.collaborator]: '/colaborador',
+  [roles.client]: '/cliente',
+}
+
+const roleDashboardPaths = {
+  [roles.admin]: '/admin/dashboard',
+  [roles.projectManager]: '/project-manager/dashboard',
+  [roles.collaborator]: '/collaborator/dashboard',
+  [roles.client]: '/client/dashboard',
+}
+
+const roleDashboardTitles = {
+  [roles.admin]: 'Menú Principal',
+  [roles.projectManager]: 'Menú Principal',
+  [roles.collaborator]: 'Menú Principal',
+  [roles.client]: 'Panel General',
+}
+
+const AppRouter = () => (
+  <BrowserRouter>
+    <Routes>
+      <Route element={<GuestOnly />}>
+        <Route element={<Login />} path="/login" />
+        <Route element={<ForgotPassword />} path="/recuperar-contrasena" />
+      </Route>
+
+      {Object.values(roles).map((role) => (
+        <Route element={<ProtectedRoute allowedRoles={[role]} />} key={role}>
+          <Route element={<DashboardLayout />}>
+            <Route
+              element={<ModulePlaceholder title={roleDashboardTitles[role]} />}
+              path={roleRootPaths[role]}
+            />
+            <Route
+              element={<Navigate replace to={roleRootPaths[role]} />}
+              path={roleDashboardPaths[role]}
+            />
+            {moduleRoutes
+              .filter((route) => route.roles.includes(role) && route.path !== roleDashboardPaths[role])
+              .map((route) => (
+                <Route
+                  element={<ModulePlaceholder title={route.title} />}
+                  key={route.path}
+                  path={route.path}
+                />
+              ))}
+          </Route>
+        </Route>
+      ))}
+
+      <Route element={<HomeRedirect />} path="/" />
+      <Route element={<HomeRedirect />} path="*" />
+    </Routes>
+  </BrowserRouter>
+)
+
+export { AppRouter }
