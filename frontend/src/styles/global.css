@@ -1,32 +1,42 @@
 :root {
-  color: #0f172a;
-  background: #f4f6f9;
-  font-family: Inter, 'Segoe UI', Arial, sans-serif;
-
-  --color-bg: #f4f6f9;
-  --color-panel: #ffffff;
-  --color-panel-soft: #f8fafc;
-  --color-border: #e2e8f0;
-  --color-text: #0f172a;
-  --color-muted: #475569;
-  --color-accent: #2563eb;
-  --color-accent-bright: #1d4ed8;
-  --font-display: Inter, 'Segoe UI', Arial, sans-serif;
-
+  color: #e8eef8;
+  background: #080d18;
+  color-scheme: dark;
+  font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
   font-synthesis: none;
+
+  --color-bg: #080d18;
+  --color-bg-deep: #060a12;
+  --color-panel: rgba(17, 26, 43, 0.78);
+  --color-panel-soft: rgba(20, 32, 52, 0.82);
+  --color-panel-solid: #111a2b;
+  --color-border: rgba(148, 163, 184, 0.18);
+  --color-border-highlight: rgba(96, 165, 250, 0.34);
+  --color-text: #e8eef8;
+  --color-muted: #9aaac0;
+  --color-accent: #3b82f6;
+  --color-accent-bright: #38bdf8;
+  --color-success: #34d399;
+  --color-warning: #fbbf24;
+  --color-danger: #fb7185;
+  --shadow-glass: 0 18px 48px rgba(0, 0, 0, 0.28);
+  --glass-blur: blur(16px);
+  --font-display: Inter, ui-sans-serif, system-ui, sans-serif;
 }
 
 html,
 body,
 #root {
   min-width: 320px;
-  min-height: 100%;
+  min-height: 100vh;
   background: var(--color-bg);
 }
 
 body {
   min-height: 100vh;
   margin: 0;
+  color: var(--color-text);
+  color-scheme: dark;
 }
 
 #root {
@@ -35,6 +45,11 @@ body {
   margin: 0;
   border: 0;
   text-align: left;
+}
+
+.app-root {
+  min-height: 100vh;
+  isolation: isolate;
 }
 
 * {
@@ -71,7 +86,7 @@ select:focus-visible {
 
 ::selection {
   color: #ffffff;
-  background: rgba(37, 99, 235, 0.2);
+  background: rgba(59, 130, 246, 0.35);
 }
 
 .brand,
@@ -89,10 +104,10 @@ select:focus-visible {
   height: 38px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid #bfdbfe;
+  border: 1px solid rgba(147, 197, 253, 0.3);
   border-radius: 11px;
-  background: #eff6ff;
-  color: #1e3a8a;
+  background: rgba(59, 130, 246, 0.16);
+  color: #eff6ff;
   font-family: var(--font-display);
   font-size: 15px;
   font-weight: 800;
@@ -101,7 +116,7 @@ select:focus-visible {
 
 .brand-mark span {
   margin-left: -3px;
-  color: #2563eb;
+  color: #7dd3fc;
 }
 
 .brand-mark--large {
@@ -117,7 +132,7 @@ select:focus-visible {
 }
 
 .brand-copy strong {
-  color: #0f294a;
+  color: #f8fbff;
   font-family: var(--font-display);
   font-size: 19px;
   font-weight: 800;
@@ -126,11 +141,11 @@ select:focus-visible {
 }
 
 .brand-copy strong span {
-  color: #2563eb;
+  color: #60a5fa;
 }
 
 .brand-copy small {
-  color: #64748b;
+  color: #91a4be;
   font-size: 8px;
   font-weight: 700;
   letter-spacing: 1.25px;
@@ -142,10 +157,10 @@ select:focus-visible {
   height: 32px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid #bfdbfe;
+  border: 1px solid rgba(125, 211, 252, 0.28);
   border-radius: 10px;
-  background: #eff6ff;
-  color: #1d4ed8;
+  background: rgba(59, 130, 246, 0.17);
+  color: #bfdbfe;
   font-size: 11px;
   font-weight: 700;
 }

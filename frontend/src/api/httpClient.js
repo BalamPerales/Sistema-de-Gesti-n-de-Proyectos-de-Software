@@ -1,3 +1,5 @@
+import { handleAdminFallback } from './adminFallback.js'
+
 const fallbackResponses = {
   'GET /dashboard/summary': {
     projects: 12,
@@ -45,6 +47,19 @@ const getFallback = (method, path) => {
   return JSON.parse(JSON.stringify(fallback))
 }
 
+const getRequestFallback = (method, path, body) => {
+  if (import.meta.env.DEV) {
+    const adminResult = handleAdminFallback(method, path, body)
+    if (adminResult.handled) {
+      console.warn(`[httpClient] API no disponible; usando datos demo para ${method} ${path}.`)
+      return { handled: true, data: adminResult.data }
+    }
+  }
+
+  const fallback = getFallback(method, path)
+  return fallback === null ? { handled: false } : { handled: true, data: fallback }
+}
+
 const request = async (path, options = {}) => {
   const method = (options.method ?? 'GET').toUpperCase()
   const apiPath = getApiPath(path)
@@ -54,6 +69,7 @@ const request = async (path, options = {}) => {
 
   if (authToken) headers.set('Authorization', `Bearer ${authToken}`)
 
+  const requestData = options.body
   let body = options.body
   if (body !== undefined && !(typeof FormData !== 'undefined' && body instanceof FormData)) {
     headers.set('Content-Type', 'application/json')
@@ -64,8 +80,9 @@ const request = async (path, options = {}) => {
     const response = await fetch(apiPath, { ...options, method, headers, body })
     const data = await readResponse(response)
 
-    if ((response.status === 404 || response.status === 501) && fallbackResponses[`${method} ${fallbackPath}`]) {
-      return getFallback(method, fallbackPath)
+    if (response.status === 404 || response.status === 501) {
+      const fallback = getRequestFallback(method, fallbackPath, requestData)
+      if (fallback.handled) return fallback.data
     }
 
     if (!response.ok) {
@@ -77,8 +94,9 @@ const request = async (path, options = {}) => {
 
     return data
   } catch (error) {
-    if (error instanceof TypeError && fallbackResponses[`${method} ${fallbackPath}`]) {
-      return getFallback(method, fallbackPath)
+    if (error instanceof TypeError) {
+      const fallback = getRequestFallback(method, fallbackPath, requestData)
+      if (fallback.handled) return fallback.data
     }
 
     throw error

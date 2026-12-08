@@ -103,50 +103,42 @@ const Login = () => {
         <h1 className="login-title">Iniciar Sesión</h1>
 
         <form className="login-form" onSubmit={handleSubmit} noValidate>
-          <div>
-            <label className="form-label" htmlFor="login-email">Correo o usuario</label>
-            <div className="input-group">
-              <span className="input-group-text">
-                <i aria-hidden="true" className="fa-solid fa-user" />
-              </span>
-              <input
-                autoComplete="username"
-                className={`form-control${errors.email ? ' is-invalid' : ''}`}
-                id="login-email"
-                name="email"
-                onChange={handleChange}
-                placeholder="nombre@empresa.com"
-                value={values.email}
-              />
-            </div>
+          <div className={`form-floating login-floating${errors.email ? ' has-error' : ''}`}>
+            <input
+              autoComplete="username"
+              className={`form-control${errors.email ? ' is-invalid' : ''}`}
+              id="login-email"
+              name="email"
+              onChange={handleChange}
+              placeholder=" "
+              value={values.email}
+            />
+            <label htmlFor="login-email">Correo o usuario</label>
+            <i aria-hidden="true" className="fa-solid fa-user login-field-icon" />
             {errors.email && <div className="invalid-feedback d-block">{errors.email}</div>}
           </div>
 
-          <div>
-            <label className="form-label" htmlFor="login-password">Contraseña</label>
-            <div className="input-group">
-              <span className="input-group-text">
-                <i aria-hidden="true" className="fa-solid fa-lock" />
-              </span>
-              <input
-                autoComplete="current-password"
-                className={`form-control${errors.password ? ' is-invalid' : ''}`}
-                id="login-password"
-                name="password"
-                onChange={handleChange}
-                placeholder="Ingresa tu contraseña"
-                type={showPassword ? 'text' : 'password'}
-                value={values.password}
-              />
-              <button
-                aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
-                className="btn btn-outline-secondary password-toggle"
-                onClick={() => setShowPassword((visible) => !visible)}
-                type="button"
-              >
-                <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
-              </button>
-            </div>
+          <div className={`form-floating login-floating password-field${errors.password ? ' has-error' : ''}`}>
+            <input
+              autoComplete="current-password"
+              className={`form-control${errors.password ? ' is-invalid' : ''}`}
+              id="login-password"
+              name="password"
+              onChange={handleChange}
+              placeholder=" "
+              type={showPassword ? 'text' : 'password'}
+              value={values.password}
+            />
+            <label htmlFor="login-password">Contraseña</label>
+            <i aria-hidden="true" className="fa-solid fa-lock login-field-icon" />
+            <button
+              aria-label={showPassword ? 'Ocultar contraseña' : 'Mostrar contraseña'}
+              className="password-toggle"
+              onClick={() => setShowPassword((visible) => !visible)}
+              type="button"
+            >
+              <i className={`fa-solid ${showPassword ? 'fa-eye-slash' : 'fa-eye'}`} />
+            </button>
             {errors.password && <div className="invalid-feedback d-block">{errors.password}</div>}
           </div>
 

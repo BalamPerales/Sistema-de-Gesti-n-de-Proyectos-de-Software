@@ -5,7 +5,9 @@ import { AppRouter } from './router/AppRouter.jsx'
 const App = () => (
   <AuthProvider>
     <CurrencyProvider>
-      <AppRouter />
+      <div className="app-root" data-bs-theme="dark">
+        <AppRouter />
+      </div>
     </CurrencyProvider>
   </AuthProvider>
 )

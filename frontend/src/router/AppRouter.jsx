@@ -6,6 +6,11 @@ import { ForgotPassword } from '../pages/auth/ForgotPassword.jsx'
 import { Login } from '../pages/auth/Login.jsx'
 import { ModulePlaceholder } from '../pages/shared/ModulePlaceholder.jsx'
 import { ProtectedRoute } from './ProtectedRoute.jsx'
+import { AdminDashboard } from '../pages/admin/AdminDashboard.jsx'
+import { UsersRoles } from '../pages/admin/UsersRoles.jsx'
+import { Projects } from '../pages/admin/Projects.jsx'
+import { CancellationRequests } from '../pages/admin/CancellationRequests.jsx'
+import { AuditLog } from '../pages/admin/AuditLog.jsx'
 
 const GuestOnly = () => {
   const { isAuthenticated, user } = useAuth()
@@ -21,10 +26,15 @@ const HomeRedirect = () => {
 
 const moduleRoutes = [
   { path: '/admin/dashboard', title: 'Menú Principal', roles: [roles.admin] },
-  { path: '/admin/users', title: 'Usuarios y Roles', roles: [roles.admin] },
-  { path: '/admin/projects', title: 'Proyectos', roles: [roles.admin] },
-  { path: '/admin/cancellations', title: 'Solicitudes de Cancelación', roles: [roles.admin] },
-  { path: '/admin/audit', title: 'Bitácora de Auditoría', roles: [roles.admin] },
+  { path: '/admin/users', title: 'Usuarios y Roles', roles: [roles.admin], element: <UsersRoles /> },
+  { path: '/admin/projects', title: 'Proyectos', roles: [roles.admin], element: <Projects /> },
+  {
+    path: '/admin/cancellations',
+    title: 'Solicitudes de Cancelación',
+    roles: [roles.admin],
+    element: <CancellationRequests />,
+  },
+  { path: '/admin/audit', title: 'Bitácora de Auditoría', roles: [roles.admin], element: <AuditLog /> },
   { path: '/project-manager/dashboard', title: 'Menú Principal', roles: [roles.projectManager] },
   { path: '/project-manager/teams', title: 'Proyectos y Equipos', roles: [roles.projectManager] },
   { path: '/project-manager/deliverables', title: 'Actividades y Entregables', roles: [roles.projectManager] },
@@ -73,7 +83,9 @@ const AppRouter = () => (
         <Route element={<ProtectedRoute allowedRoles={[role]} />} key={role}>
           <Route element={<DashboardLayout />}>
             <Route
-              element={<ModulePlaceholder title={roleDashboardTitles[role]} />}
+              element={role === roles.admin
+                ? <AdminDashboard />
+                : <ModulePlaceholder title={roleDashboardTitles[role]} />}
               path={roleRootPaths[role]}
             />
             <Route
@@ -84,7 +96,7 @@ const AppRouter = () => (
               .filter((route) => route.roles.includes(role) && route.path !== roleDashboardPaths[role])
               .map((route) => (
                 <Route
-                  element={<ModulePlaceholder title={route.title} />}
+                  element={route.element ?? <ModulePlaceholder title={route.title} />}
                   key={route.path}
                   path={route.path}
                 />

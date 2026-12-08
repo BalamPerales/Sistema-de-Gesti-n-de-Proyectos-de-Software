@@ -80,6 +80,7 @@ const DashboardLayout = () => {
           {navigation.map((item) => (
             <NavLink
               className={({ isActive }) => `sidebar-link${isActive ? ' sidebar-link--active' : ''}`}
+              end
               key={item.path}
               onClick={() => setIsSidebarOpen(false)}
               to={item.path}
