@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
 import { httpClient } from '../../api/httpClient.js'
 import { useAuth } from '../../hooks/useAuth.js'
@@ -54,10 +54,29 @@ const DashboardLayout = () => {
   const hasProjectContext = [roles.projectManager, roles.collaborator, roles.client].includes(role)
   const selectedPmProject = pmProjects.find((project) => project.id === activeProjectId)
 
+  const refreshProjects = useCallback(async () => {
+    if (role !== roles.projectManager) return
+
+    try {
+      const projectList = toApiCollection(await httpClient.get('/pm/projects'))
+      setProjectLoadError('')
+      setPmProjects(projectList)
+      const storedId = window.sessionStorage.getItem('sgp-active-project-id')
+      const selectedId = projectList.some((project) => project.id === storedId)
+        ? storedId
+        : projectList[0]?.id ?? ''
+      setActiveProjectId(selectedId)
+      if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', selectedId)
+    } catch (requestError) {
+      setProjectLoadError(requestError.message || 'No se pudieron cargar los proyectos.')
+      throw requestError
+    }
+  }, [role])
+
   useEffect(() => {
     if (role !== roles.projectManager) return undefined
-
     let isMounted = true
+
     const loadProjects = async () => {
       try {
         const projectList = toApiCollection(await httpClient.get('/pm/projects'))
@@ -76,6 +95,7 @@ const DashboardLayout = () => {
     }
 
     loadProjects()
+
     return () => {
       isMounted = false
     }
@@ -227,7 +247,11 @@ const DashboardLayout = () => {
         <main className="workspace-content">
           <Outlet
             context={role === roles.projectManager
-              ? { activeProjectId, activeProject: selectedPmProject }
+              ? {
+                activeProjectId,
+                activeProject: selectedPmProject,
+                refreshProjects,
+              }
               : undefined}
             key={role === roles.projectManager ? activeProjectId : 'current-layout'}
           />

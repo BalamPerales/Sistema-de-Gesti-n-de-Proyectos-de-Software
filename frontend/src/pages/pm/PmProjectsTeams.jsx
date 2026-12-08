@@ -19,6 +19,7 @@ const emptyMemberForm = {
 
 const PmProjectsTeams = () => {
   const { activeProjectId, activeProject } = useOutletContext()
+  const isProjectClosed = activeProject?.status === 'Cerrado'
   const { formatCurrency } = useCurrency()
   const { values, errors, handleChange, reset, validate } = useForm(emptyMemberForm, {
     name: { required: true, minLength: 2 },
@@ -157,6 +158,7 @@ const PmProjectsTeams = () => {
         <button
           aria-label={`Editar ${member.name}`}
           className="admin-icon-button"
+          disabled={isProjectClosed}
           onClick={() => openEditModal(member)}
           title="Editar perfil y tarifas"
           type="button"
@@ -176,12 +178,17 @@ const PmProjectsTeams = () => {
           <h1>Proyectos y Equipos</h1>
           <p>Administra perfiles técnicos y tarifas del equipo asignado.</p>
         </div>
-        <button className="pm-primary-button" disabled={!activeProjectId} onClick={openCreateModal} type="button">
+        <button className="pm-primary-button" disabled={!activeProjectId || isProjectClosed} onClick={openCreateModal} type="button">
           <i aria-hidden="true" className="fa-solid fa-user-plus" />
           Asignar integrante
         </button>
       </header>
 
+      {isProjectClosed && (
+        <div className="pm-closed-notice" role="status">
+          <i className="fa-solid fa-lock" /> El proyecto está cerrado; la asignación y edición del equipo están bloqueadas.
+        </div>
+      )}
       {error && <div className="pm-alert" role="alert">{error}</div>}
       <section className="pm-project-overview pm-panel">
         <div className="pm-project-mark"><i aria-hidden="true" className="fa-solid fa-diagram-project" /></div>
@@ -258,7 +265,7 @@ const PmProjectsTeams = () => {
               </label>
               <div className="pm-modal-actions">
                 <button className="pm-secondary-button" onClick={() => setIsModalOpen(false)} type="button">Cancelar</button>
-                <button className="pm-primary-button" disabled={isSaving} type="submit">
+                <button className="pm-primary-button" disabled={isSaving || isProjectClosed} type="submit">
                   <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
                   {isSaving ? 'Guardando…' : 'Guardar integrante'}
                 </button>

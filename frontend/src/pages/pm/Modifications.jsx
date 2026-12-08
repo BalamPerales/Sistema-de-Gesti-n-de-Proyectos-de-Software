@@ -43,6 +43,7 @@ const getCurrentWeekRange = () => {
 
 const Modifications = () => {
   const { activeProjectId, activeProject } = useOutletContext()
+  const isProjectClosed = activeProject?.status === 'Cerrado'
   const { user } = useAuth()
   const { formatCurrency } = useCurrency()
   const { values, errors, handleChange, reset, validate } = useForm(emptyModificationForm, {
@@ -111,6 +112,15 @@ const Modifications = () => {
 
   const handleSave = async (event) => {
     event.preventDefault()
+    if (isProjectClosed) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Proyecto cerrado',
+        text: 'No se pueden registrar ni editar modificaciones de un proyecto cerrado.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
     if (!validate()) return
     const impactDays = Number(values.impactDays)
     const budgetImpactMxn = Number(values.budgetImpactMxn)
@@ -202,7 +212,7 @@ const Modifications = () => {
       className: 'pm-actions-cell',
       render: (request) => request.status === 'pending'
         ? (
-          <button aria-label={`Editar solicitud ${request.id}`} className="pm-icon-button" onClick={() => openEditModal(request)} title="Editar solicitud pendiente" type="button">
+          <button aria-label={`Editar solicitud ${request.id}`} className="pm-icon-button" disabled={isProjectClosed} onClick={() => openEditModal(request)} title="Editar solicitud pendiente" type="button">
             <i className="fa-solid fa-pen" />
           </button>
         )
@@ -219,7 +229,7 @@ const Modifications = () => {
           <h1>Modificaciones</h1>
           <p>Registra cambios de alcance, tiempo o costo y da seguimiento a su aprobación.</p>
         </div>
-        <button className="pm-primary-button" disabled={!activeProjectId} onClick={openCreateModal} type="button">
+        <button className="pm-primary-button" disabled={!activeProjectId || isProjectClosed} onClick={openCreateModal} type="button">
           <i className="fa-solid fa-plus" />
           Agregar solicitud de cambio
         </button>
@@ -229,6 +239,11 @@ const Modifications = () => {
         <span><i className="fa-solid fa-diagram-project" /> Proyecto: <strong>{activeProject?.name ?? 'Selecciona un proyecto'}</strong></span>
         <span className="pm-status-pill"><i /> {activeProject?.status ?? 'En Curso'}</span>
       </div>
+      {isProjectClosed && (
+        <div className="pm-closed-notice" role="status">
+          <i className="fa-solid fa-lock" /> El proyecto está cerrado; no se pueden registrar ni editar solicitudes.
+        </div>
+      )}
       {error && <div className="pm-alert" role="alert">{error}</div>}
 
       <section className="pm-panel pm-list-panel">
@@ -300,7 +315,7 @@ const Modifications = () => {
               </div>
               <div className="pm-modal-actions">
                 <button className="pm-secondary-button" onClick={() => setIsModalOpen(false)} type="button">Cancelar</button>
-                <button className="pm-primary-button" disabled={isSaving} type="submit">
+                <button className="pm-primary-button" disabled={isSaving || isProjectClosed} type="submit">
                   <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} />
                   {isSaving ? 'Guardando…' : 'Registrar solicitud'}
                 </button>

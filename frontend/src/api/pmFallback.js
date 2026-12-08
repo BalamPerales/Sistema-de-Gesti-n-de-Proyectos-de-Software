@@ -4,6 +4,20 @@ const projects = [
     name: 'Plataforma SGP',
     status: 'En Curso',
     manager: 'Carlos Medina',
+    client: 'Grupo Roldán',
+    startDate: '2026-10-01',
+    estimatedEndDate: '2027-01-31',
+    scope: 'Diseño, desarrollo y puesta en marcha de la plataforma de gestión de proyectos, seguimiento de entregables y control económico.',
+    architecture: 'Microservicios',
+    stack: ['React', 'Node.js', 'PostgreSQL'],
+    repository: 'https://github.com/grupo-roldan/plataforma-sgp',
+    environments: ['AWS · Desarrollo', 'AWS · Staging', 'AWS · Producción'],
+    technicalDocuments: [
+      { id: 'doc-2011', name: 'Especificación de requerimientos v2.1.2', type: 'PDF', href: '' },
+      { id: 'doc-2012', name: 'Diagrama de arquitectura', type: 'Enlace', href: '' },
+      { id: 'doc-2013', name: 'Manual técnico de API', type: 'Documento', href: '' },
+      { id: 'doc-2014', name: 'Acta de reunión de Kick-off', type: 'Google Doc', href: '' },
+    ],
     progress: 72,
     budget: 480000,
     estimatedHours: 520,
@@ -15,6 +29,15 @@ const projects = [
     name: 'Portal de Clientes',
     status: 'En Curso',
     manager: 'Lucía Herrera',
+    client: 'Norte Digital',
+    startDate: '2026-11-01',
+    estimatedEndDate: '2027-02-01',
+    scope: 'Portal de autoservicio para consulta de proyectos, aprobaciones y facturación.',
+    architecture: 'Aplicación web modular',
+    stack: ['React', 'Laravel', 'MariaDB'],
+    repository: 'https://github.com/norte-digital/portal-clientes',
+    environments: ['AWS · Desarrollo', 'AWS · Producción'],
+    technicalDocuments: [],
     progress: 58,
     budget: 325000,
     estimatedHours: 360,
@@ -26,6 +49,15 @@ const projects = [
     name: 'App de Seguimiento',
     status: 'Planeación',
     manager: 'Carlos Medina',
+    client: 'Grupo Roldán',
+    startDate: '2027-01-05',
+    estimatedEndDate: '2027-04-05',
+    scope: 'Aplicación móvil para consultar avances y notificaciones de proyecto.',
+    architecture: 'Aplicación móvil',
+    stack: ['React Native', 'Node.js', 'PostgreSQL'],
+    repository: '',
+    environments: ['AWS · Desarrollo'],
+    technicalDocuments: [],
     progress: 18,
     budget: 210000,
     estimatedHours: 280,
@@ -132,6 +164,13 @@ const requireProjectId = (projectId) => {
   return projectId
 }
 
+const ensureProjectOpen = (projectId) => {
+  const project = projects.find((item) => item.id === projectId)
+  if (project?.status === 'Cerrado') {
+    throw createError('El proyecto está cerrado y no admite modificaciones.', 409)
+  }
+}
+
 const getProjectSummary = (projectId) => {
   const project = projects.find((item) => item.id === projectId)
   const projectTeam = teams[projectId] ?? []
@@ -172,12 +211,85 @@ const getProjectSummary = (projectId) => {
   }
 }
 
+const getProjectReportData = (projectId) => {
+  const summary = getProjectSummary(projectId)
+  const projectDeliverables = deliverables[projectId] ?? []
+  const projectHours = hours[projectId] ?? []
+  const projectModifications = modifications[projectId] ?? []
+  const closureReadiness = [
+    {
+      id: 'deliverables',
+      label: 'Todos los entregables están aprobados',
+      complete: projectDeliverables.length > 0
+        && projectDeliverables.every((item) => item.status === 'approved'),
+      detail: `${projectDeliverables.filter((item) => item.status === 'approved').length} de ${projectDeliverables.length} aprobados`,
+    },
+    {
+      id: 'hours',
+      label: 'Las horas están conciliadas',
+      complete: projectHours.every((entry) => entry.status === 'approved'),
+      detail: `${projectHours.filter((entry) => entry.status !== 'approved').length} registros por validar o corregir`,
+    },
+    {
+      id: 'budget',
+      label: 'El presupuesto está dentro del monto autorizado',
+      complete: Number(summary.budget) > 0 && summary.budgetExercised <= summary.budget,
+      detail: `${summary.budgetExercised <= summary.budget ? 'Disponible' : 'Excedido'} · ${summary.budget > 0
+        ? `${Math.max(0, ((summary.budget - summary.budgetExercised) / summary.budget) * 100).toFixed(1)}% restante`
+        : 'Sin presupuesto autorizado'}`,
+    },
+    {
+      id: 'modifications',
+      label: 'No hay modificaciones pendientes',
+      complete: !projectModifications.some((item) => item.status === 'pending'),
+      detail: `${projectModifications.filter((item) => item.status === 'pending').length} solicitudes pendientes`,
+    },
+  ]
+
+  return {
+    ...summary,
+    team: clone(teams[projectId] ?? []),
+    deliverables: clone(projectDeliverables),
+    hours: clone(projectHours),
+    modifications: clone(projectModifications),
+    closureReadiness,
+  }
+}
+
+const handleProjectClosure = (method, path, body) => {
+  const match = path.split('?')[0].match(/^\/pm\/projects\/([^/]+)\/close$/)
+  if (!match) return { handled: false }
+  if (method !== 'POST') return { handled: false }
+
+  const projectId = requireProjectId(match[1])
+  const project = projects.find((item) => item.id === projectId)
+  if (project.status === 'Cerrado') {
+    throw createError('El proyecto ya está cerrado.', 409)
+  }
+  if (!String(body?.password ?? '').trim()) {
+    throw createError('La contraseña es obligatoria para confirmar el cierre.')
+  }
+
+  const reportData = getProjectReportData(projectId)
+  const incompleteItems = reportData.closureReadiness.filter((item) => !item.complete)
+  if (incompleteItems.length) {
+    throw createError(`No se puede cerrar el proyecto: ${incompleteItems.map((item) => item.label).join('; ')}.`, 409)
+  }
+
+  project.status = 'Cerrado'
+  project.closedAt = new Date().toISOString()
+  project.closedBy = String(body?.closedBy ?? '').trim() || 'Project Manager'
+  project.closureSummary = String(body?.closureSummary ?? '').trim()
+  return { handled: true, data: { project: clone(project) } }
+}
+
 const handleTeamRequest = (method, path, body) => {
   const route = path.split('?')[0]
   const match = route.match(/^\/pm\/team(?:\/([^/]+))?$/)
   if (!match) return { handled: false }
   const [, memberId] = match
   const projectId = requireProjectId(getProjectId(path, body))
+  if (method !== 'GET') ensureProjectOpen(projectId)
   const projectTeam = teams[projectId] ?? (teams[projectId] = [])
 
   if (method === 'GET' && !memberId) return { handled: true, data: clone(projectTeam) }
@@ -233,6 +345,7 @@ const handleDeliverableRequest = (method, path, body) => {
   if (!match) return { handled: false }
   const [, id] = match
   const projectId = requireProjectId(getProjectId(path, body))
+  if (method !== 'GET') ensureProjectOpen(projectId)
   const list = deliverables[projectId] ?? (deliverables[projectId] = [])
 
   if (method === 'GET' && !id) return { handled: true, data: clone(list) }
@@ -290,6 +403,7 @@ const handleHoursRequest = (method, path, body) => {
   if (!match) return { handled: false }
   const [, id] = match
   const projectId = requireProjectId(getProjectId(path, body))
+  if (method !== 'GET') ensureProjectOpen(projectId)
   const projectHours = hours[projectId] ?? (hours[projectId] = [])
 
   if (method === 'GET' && !id) return { handled: true, data: clone(projectHours) }
@@ -320,6 +434,7 @@ const handleModificationRequest = (method, path, body) => {
   if (!match) return { handled: false }
   const [, id] = match
   const projectId = requireProjectId(getProjectId(path, body))
+  if (method !== 'GET') ensureProjectOpen(projectId)
   const list = modifications[projectId] ?? (modifications[projectId] = [])
 
   if (method === 'GET' && !id) return { handled: true, data: clone(list) }
@@ -374,6 +489,14 @@ const handlePmFallback = (method, path, body) => {
     return { handled: true, data: clone(projects) }
   }
 
+  if (method === 'GET' && route === '/pm/reports') {
+    const projectId = requireProjectId(getProjectId(path))
+    return { handled: true, data: getProjectReportData(projectId) }
+  }
+
+  const closureResult = handleProjectClosure(method, path, body)
+  if (closureResult.handled) return closureResult
+
   if (method === 'GET' && route === '/pm/dashboard') {
     return { handled: true, data: getProjectSummary(requireProjectId(getProjectId(path))) }
   }
@@ -395,6 +518,7 @@ const handlePmFallback = (method, path, body) => {
 
   if (method === 'POST' && route === '/pm/economy/scenarios') {
     const projectId = requireProjectId(getProjectId(path, body))
+    ensureProjectOpen(projectId)
     const scenario = {
       id: `eco-demo-${++idSequence}`,
       projectId,

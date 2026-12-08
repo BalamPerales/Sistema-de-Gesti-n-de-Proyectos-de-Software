@@ -17,6 +17,7 @@ import { Deliverables } from '../pages/pm/Deliverables.jsx'
 import { HoursProgress } from '../pages/pm/HoursProgress.jsx'
 import { EconomySimulator } from '../pages/pm/EconomySimulator.jsx'
 import { Modifications } from '../pages/pm/Modifications.jsx'
+import { TechnicalSheetReports } from '../pages/pm/TechnicalSheetReports.jsx'
 
 const GuestOnly = () => {
   const { isAuthenticated, user } = useAuth()
@@ -47,7 +48,12 @@ const moduleRoutes = [
   { path: '/project-manager/hours', title: 'Horas y Avances', roles: [roles.projectManager], element: <HoursProgress /> },
   { path: '/project-manager/economy', title: 'Economía y Simulador', roles: [roles.projectManager], element: <EconomySimulator /> },
   { path: '/project-manager/changes', title: 'Modificaciones', roles: [roles.projectManager], element: <Modifications /> },
-  { path: '/project-manager/reports', title: 'Ficha Técnica y Reportes', roles: [roles.projectManager] },
+  {
+    path: '/project-manager/reports',
+    title: 'Ficha Técnica y Reportes',
+    roles: [roles.projectManager],
+    element: <TechnicalSheetReports />,
+  },
   { path: '/collaborator/dashboard', title: 'Menú Principal', roles: [roles.collaborator] },
   { path: '/collaborator/projects', title: 'Mis Proyectos', roles: [roles.collaborator] },
   { path: '/collaborator/hours', title: 'Registro de Horas y Avances', roles: [roles.collaborator] },

@@ -29,6 +29,7 @@ const complexityLabels = {
 
 const EconomySimulator = () => {
   const { activeProjectId, activeProject } = useOutletContext()
+  const isProjectClosed = activeProject?.status === 'Cerrado'
   const { currency, formatCurrency } = useCurrency()
   const { values, errors, handleChange, setFieldValue, reset, validate } = useForm(initialScenario, {
     justification: { minLength: 10 },
@@ -186,6 +187,15 @@ const EconomySimulator = () => {
   }
 
   const handleSaveScenario = async () => {
+    if (isProjectClosed) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Proyecto cerrado',
+        text: 'No se pueden guardar cambios en el simulador de un proyecto cerrado.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
     if (!activeProjectId || !(await validateScenario())) return
     setIsSaving(true)
     setError('')
@@ -238,9 +248,15 @@ const EconomySimulator = () => {
         <span className="pm-count-chip"><i className="fa-solid fa-coins" /> Valores base MXN · Vista {currency}</span>
       </header>
 
+      {isProjectClosed && (
+        <div className="pm-closed-notice" role="status">
+          <i className="fa-solid fa-lock" /> El proyecto está cerrado; el simulador económico está en modo de solo lectura.
+        </div>
+      )}
       {error && <div className="pm-alert" role="alert">{error}</div>}
       <div className="pm-economy-layout">
         <div className="pm-economy-form-column">
+          <fieldset className="pm-economy-fieldset" disabled={isProjectClosed}>
           <section className="pm-panel pm-economy-panel">
             <div className="pm-panel-heading">
               <div><span className="pm-eyebrow">COSTO DE MANO DE OBRA</span><h2>Perfiles y horas estimadas</h2></div>
@@ -376,10 +392,11 @@ const EconomySimulator = () => {
               </label>
             )}
           </section>
-          <button className="pm-primary-button pm-save-scenario" disabled={isLoading || isSaving || !activeProjectId} onClick={handleSaveScenario} type="button">
+          <button className="pm-primary-button pm-save-scenario" disabled={isLoading || isSaving || !activeProjectId || isProjectClosed} onClick={handleSaveScenario} type="button">
             <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
             {isSaving ? 'Guardando simulación…' : 'Guardar escenario'}
           </button>
+          </fieldset>
         </div>
 
         <aside className="pm-economy-results">

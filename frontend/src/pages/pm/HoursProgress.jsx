@@ -16,7 +16,8 @@ const statusLabels = {
 }
 
 const HoursProgress = () => {
-  const { activeProjectId } = useOutletContext()
+  const { activeProjectId, activeProject } = useOutletContext()
+  const isProjectClosed = activeProject?.status === 'Cerrado'
   const [entries, setEntries] = useState([])
   const [members, setMembers] = useState([])
   const [search, setSearch] = useState('')
@@ -63,6 +64,15 @@ const HoursProgress = () => {
   }, [entries, members, search, statusFilter])
 
   const handleReview = async (entry, status) => {
+    if (isProjectClosed) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Proyecto cerrado',
+        text: 'No se pueden validar ni devolver horas de un proyecto cerrado.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
     let reviewNote = ''
     if (status === 'returned') {
       const result = await Swal.fire({
@@ -151,10 +161,10 @@ const HoursProgress = () => {
       render: (entry) => entry.status === 'pending'
         ? (
           <div className="pm-row-actions">
-            <button aria-label={`Validar avance de ${entry.task}`} className="pm-icon-button pm-icon-button--success" onClick={() => handleReview(entry, 'approved')} title="Validar avance" type="button">
+            <button aria-label={`Validar avance de ${entry.task}`} className="pm-icon-button pm-icon-button--success" disabled={isProjectClosed} onClick={() => handleReview(entry, 'approved')} title="Validar avance" type="button">
               <i className="fa-solid fa-check" />
             </button>
-            <button aria-label={`Devolver avance de ${entry.task}`} className="pm-icon-button pm-icon-button--danger" onClick={() => handleReview(entry, 'returned')} title="Devolver con observaciones" type="button">
+            <button aria-label={`Devolver avance de ${entry.task}`} className="pm-icon-button pm-icon-button--danger" disabled={isProjectClosed} onClick={() => handleReview(entry, 'returned')} title="Devolver con observaciones" type="button">
               <i className="fa-solid fa-arrow-rotate-left" />
             </button>
           </div>
@@ -180,6 +190,11 @@ const HoursProgress = () => {
         <span className="pm-count-chip"><i className="fa-solid fa-hourglass-half" /> {pendingCount} por validar</span>
       </header>
 
+      {isProjectClosed && (
+        <div className="pm-closed-notice" role="status">
+          <i className="fa-solid fa-lock" /> El proyecto está cerrado; la validación de horas y avances está bloqueada.
+        </div>
+      )}
       {error && <div className="pm-alert" role="alert">{error}</div>}
       <div className="pm-inline-metrics">
         <div className="pm-inline-metric"><span>Horas aprobadas</span><strong>{approvedHours} h</strong></div>

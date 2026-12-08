@@ -28,7 +28,8 @@ const statusLabels = {
 }
 
 const Deliverables = () => {
-  const { activeProjectId } = useOutletContext()
+  const { activeProjectId, activeProject } = useOutletContext()
+  const isProjectClosed = activeProject?.status === 'Cerrado'
   const { values, errors, handleChange, reset, validate } = useForm(emptyDeliverableForm, {
     title: { required: true, minLength: 3 },
     dueDate: { required: true },
@@ -108,6 +109,15 @@ const Deliverables = () => {
 
   const handleSave = async (event) => {
     event.preventDefault()
+    if (isProjectClosed) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Proyecto cerrado',
+        text: 'No se pueden editar entregables de un proyecto cerrado.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
     if (!validate()) return
     const progress = Number(values.progress)
     const estimatedHours = Number(values.estimatedHours)
@@ -155,6 +165,15 @@ const Deliverables = () => {
   }
 
   const handleReview = async (item, status) => {
+    if (isProjectClosed) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Proyecto cerrado',
+        text: 'No se pueden revisar entregables de un proyecto cerrado.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
     let reviewNote = ''
     if (status === 'returned') {
       const result = await Swal.fire({
@@ -251,16 +270,16 @@ const Deliverables = () => {
       className: 'pm-actions-cell',
       render: (item) => (
         <div className="pm-row-actions">
-          <button aria-label={`Editar ${item.title}`} className="pm-icon-button" onClick={() => openEditModal(item)} title="Editar" type="button">
+          <button aria-label={`Editar ${item.title}`} className="pm-icon-button" disabled={isProjectClosed} onClick={() => openEditModal(item)} title="Editar" type="button">
             <i className="fa-solid fa-pen" />
           </button>
           {item.status !== 'approved' && (
-            <button aria-label={`Aprobar ${item.title}`} className="pm-icon-button pm-icon-button--success" onClick={() => handleReview(item, 'approved')} title="Aprobar" type="button">
+            <button aria-label={`Aprobar ${item.title}`} className="pm-icon-button pm-icon-button--success" disabled={isProjectClosed} onClick={() => handleReview(item, 'approved')} title="Aprobar" type="button">
               <i className="fa-solid fa-check" />
             </button>
           )}
           {item.status !== 'returned' && item.status !== 'approved' && (
-            <button aria-label={`Devolver ${item.title}`} className="pm-icon-button pm-icon-button--danger" onClick={() => handleReview(item, 'returned')} title="Devolver con observaciones" type="button">
+            <button aria-label={`Devolver ${item.title}`} className="pm-icon-button pm-icon-button--danger" disabled={isProjectClosed} onClick={() => handleReview(item, 'returned')} title="Devolver con observaciones" type="button">
               <i className="fa-solid fa-arrow-rotate-left" />
             </button>
           )}
@@ -278,12 +297,17 @@ const Deliverables = () => {
           <h1>Actividades y Entregables</h1>
           <p>Organiza responsables, fechas, criterios de aceptación y revisiones.</p>
         </div>
-        <button className="pm-primary-button" disabled={!activeProjectId} onClick={openCreateModal} type="button">
+        <button className="pm-primary-button" disabled={!activeProjectId || isProjectClosed} onClick={openCreateModal} type="button">
           <i className="fa-solid fa-plus" />
           Nuevo entregable
         </button>
       </header>
 
+      {isProjectClosed && (
+        <div className="pm-closed-notice" role="status">
+          <i className="fa-solid fa-lock" /> El proyecto está cerrado; la creación, edición y revisión de entregables están bloqueadas.
+        </div>
+      )}
       {error && <div className="pm-alert" role="alert">{error}</div>}
       <section className="pm-panel pm-list-panel">
         <div className="pm-list-toolbar">
@@ -367,7 +391,7 @@ const Deliverables = () => {
               </div>
               <div className="pm-modal-actions">
                 <button className="pm-secondary-button" onClick={() => setIsModalOpen(false)} type="button">Cancelar</button>
-                <button className="pm-primary-button" disabled={isSaving} type="submit">
+                <button className="pm-primary-button" disabled={isSaving || isProjectClosed} type="submit">
                   <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
                   {isSaving ? 'Guardando…' : 'Guardar entregable'}
                 </button>
