@@ -6,9 +6,6 @@ use Illuminate\Support\Facades\Schema;
 
 return new class extends Migration
 {
-    /**
-     * Ejecuta las migraciones base de autenticación y sesiones.
-     */
     public function up(): void
     {
         Schema::create('usuarios', function (Blueprint $table) {
@@ -17,6 +14,10 @@ return new class extends Migration
             $table->string('email', 150)->unique();
             $table->timestamp('email_verified_at')->nullable();
             $table->string('password');
+            // Columnas requeridas por el sistema:
+            $table->enum('rol', ['admin', 'pm', 'colaborador', 'cliente'])->default('colaborador');
+            $table->boolean('activo')->default(true);
+            $table->timestamp('acceso_expira_en')->nullable(); // Vigencia temporal del Cliente
             $table->rememberToken();
             $table->timestamps();
         });
@@ -37,9 +38,6 @@ return new class extends Migration
         });
     }
 
-    /**
-     * Revierte las migraciones.
-     */
     public function down(): void
     {
         Schema::dropIfExists('usuarios');
