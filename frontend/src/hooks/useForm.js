@@ -1,23 +1,23 @@
-import { useState } from 'react'
+import { useCallback, useState } from 'react'
 
 const useForm = (initialValues, rules = {}) => {
   const [values, setValues] = useState(initialValues)
   const [errors, setErrors] = useState({})
 
-  const handleChange = (event) => {
+  const handleChange = useCallback((event) => {
     const { name, type, value, files } = event.target
     const nextValue = type === 'file' ? files?.[0] ?? null : value
 
     setValues((currentValues) => ({ ...currentValues, [name]: nextValue }))
     setErrors((currentErrors) => ({ ...currentErrors, [name]: '' }))
-  }
+  }, [])
 
-  const setFieldValue = (name, value) => {
+  const setFieldValue = useCallback((name, value) => {
     setValues((currentValues) => ({ ...currentValues, [name]: value }))
     setErrors((currentErrors) => ({ ...currentErrors, [name]: '' }))
-  }
+  }, [])
 
-  const validate = () => {
+  const validate = useCallback(() => {
     const nextErrors = {}
 
     Object.entries(rules).forEach(([name, rule]) => {
@@ -34,12 +34,12 @@ const useForm = (initialValues, rules = {}) => {
 
     setErrors(nextErrors)
     return Object.keys(nextErrors).length === 0
-  }
+  }, [rules, values])
 
-  const reset = (nextValues = initialValues) => {
+  const reset = useCallback((nextValues = initialValues) => {
     setValues(nextValues)
     setErrors({})
-  }
+  }, [initialValues])
 
   return { values, errors, handleChange, setFieldValue, validate, reset }
 }

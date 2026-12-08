@@ -11,6 +11,12 @@ import { UsersRoles } from '../pages/admin/UsersRoles.jsx'
 import { Projects } from '../pages/admin/Projects.jsx'
 import { CancellationRequests } from '../pages/admin/CancellationRequests.jsx'
 import { AuditLog } from '../pages/admin/AuditLog.jsx'
+import { PmDashboard } from '../pages/pm/PmDashboard.jsx'
+import { PmProjectsTeams } from '../pages/pm/PmProjectsTeams.jsx'
+import { Deliverables } from '../pages/pm/Deliverables.jsx'
+import { HoursProgress } from '../pages/pm/HoursProgress.jsx'
+import { EconomySimulator } from '../pages/pm/EconomySimulator.jsx'
+import { Modifications } from '../pages/pm/Modifications.jsx'
 
 const GuestOnly = () => {
   const { isAuthenticated, user } = useAuth()
@@ -35,12 +41,12 @@ const moduleRoutes = [
     element: <CancellationRequests />,
   },
   { path: '/admin/audit', title: 'Bitácora de Auditoría', roles: [roles.admin], element: <AuditLog /> },
-  { path: '/project-manager/dashboard', title: 'Menú Principal', roles: [roles.projectManager] },
-  { path: '/project-manager/teams', title: 'Proyectos y Equipos', roles: [roles.projectManager] },
-  { path: '/project-manager/deliverables', title: 'Actividades y Entregables', roles: [roles.projectManager] },
-  { path: '/project-manager/hours', title: 'Horas y Avances', roles: [roles.projectManager] },
-  { path: '/project-manager/economy', title: 'Economía y Simulador', roles: [roles.projectManager] },
-  { path: '/project-manager/changes', title: 'Modificaciones', roles: [roles.projectManager] },
+  { path: '/project-manager/dashboard', title: 'Menú Principal', roles: [roles.projectManager], element: <PmDashboard /> },
+  { path: '/project-manager/teams', title: 'Proyectos y Equipos', roles: [roles.projectManager], element: <PmProjectsTeams /> },
+  { path: '/project-manager/deliverables', title: 'Actividades y Entregables', roles: [roles.projectManager], element: <Deliverables /> },
+  { path: '/project-manager/hours', title: 'Horas y Avances', roles: [roles.projectManager], element: <HoursProgress /> },
+  { path: '/project-manager/economy', title: 'Economía y Simulador', roles: [roles.projectManager], element: <EconomySimulator /> },
+  { path: '/project-manager/changes', title: 'Modificaciones', roles: [roles.projectManager], element: <Modifications /> },
   { path: '/project-manager/reports', title: 'Ficha Técnica y Reportes', roles: [roles.projectManager] },
   { path: '/collaborator/dashboard', title: 'Menú Principal', roles: [roles.collaborator] },
   { path: '/collaborator/projects', title: 'Mis Proyectos', roles: [roles.collaborator] },
@@ -85,7 +91,9 @@ const AppRouter = () => (
             <Route
               element={role === roles.admin
                 ? <AdminDashboard />
-                : <ModulePlaceholder title={roleDashboardTitles[role]} />}
+                : role === roles.projectManager
+                  ? <PmDashboard />
+                  : <ModulePlaceholder title={roleDashboardTitles[role]} />}
               path={roleRootPaths[role]}
             />
             <Route

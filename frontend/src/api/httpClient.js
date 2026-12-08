@@ -1,4 +1,5 @@
 import { handleAdminFallback } from './adminFallback.js'
+import { handlePmFallback } from './pmFallback.js'
 
 const fallbackResponses = {
   'GET /dashboard/summary': {
@@ -53,6 +54,12 @@ const getRequestFallback = (method, path, body) => {
     if (adminResult.handled) {
       console.warn(`[httpClient] API no disponible; usando datos demo para ${method} ${path}.`)
       return { handled: true, data: adminResult.data }
+    }
+
+    const pmResult = handlePmFallback(method, path, body)
+    if (pmResult.handled) {
+      console.warn(`[httpClient] API no disponible; usando datos demo para ${method} ${path}.`)
+      return { handled: true, data: pmResult.data }
     }
   }
 
