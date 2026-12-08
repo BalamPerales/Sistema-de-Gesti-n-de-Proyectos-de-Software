@@ -5,20 +5,11 @@ import { httpClient } from '../../api/httpClient.js'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { useForm } from '../../hooks/useForm.js'
+import { CrearEditarElementoModal } from '../../components/modals/CrearEditarElementoModal.jsx'
+import { ValidarCorreccionesModal } from '../../components/modals/ValidarCorreccionesModal.jsx'
 import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
 import { formatDate } from '../../utils/formatters.js'
 import '../../styles/pm.css'
-
-const emptyDeliverableForm = {
-  title: '',
-  responsibleId: '',
-  dueDate: '',
-  acceptanceCriteria: '',
-  status: 'pending',
-  estimatedHours: '',
-  progress: 0,
-}
 
 const statusLabels = {
   approved: 'Aprobado',
@@ -30,19 +21,18 @@ const statusLabels = {
 const Deliverables = () => {
   const { activeProjectId, activeProject } = useOutletContext()
   const isProjectClosed = activeProject?.status === 'Cerrado'
-  const { values, errors, handleChange, reset, validate } = useForm(emptyDeliverableForm, {
-    title: { required: true, minLength: 3 },
-    dueDate: { required: true },
-    acceptanceCriteria: { required: true, minLength: 5 },
-  })
   const [deliverables, setDeliverables] = useState([])
   const [members, setMembers] = useState([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isSaving, setIsSaving] = useState(false)
+  const [isReviewing, setIsReviewing] = useState(false)
   const [editingItem, setEditingItem] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [reviewingItem, setReviewingItem] = useState(null)
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false)
+  const [initialDecision, setInitialDecision] = useState('approved')
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -89,26 +79,15 @@ const Deliverables = () => {
 
   const openCreateModal = () => {
     setEditingItem(null)
-    reset({ ...emptyDeliverableForm })
     setIsModalOpen(true)
   }
 
   const openEditModal = (item) => {
     setEditingItem(item)
-    reset({
-      title: item.title,
-      responsibleId: item.responsibleId ?? '',
-      dueDate: item.dueDate,
-      acceptanceCriteria: item.acceptanceCriteria,
-      status: item.status,
-      estimatedHours: String(item.estimatedHours ?? 0),
-      progress: item.progress ?? 0,
-    })
     setIsModalOpen(true)
   }
 
-  const handleSave = async (event) => {
-    event.preventDefault()
+  const handleSave = async (formValues) => {
     if (isProjectClosed) {
       await Swal.fire({
         icon: 'warning',
@@ -118,9 +97,8 @@ const Deliverables = () => {
       })
       return
     }
-    if (!validate()) return
-    const progress = Number(values.progress)
-    const estimatedHours = Number(values.estimatedHours)
+    const progress = Number(formValues.progress)
+    const estimatedHours = Number(formValues.estimatedHours)
     if (progress < 0 || progress > 100 || estimatedHours < 0) {
       await Swal.fire({
         icon: 'warning',
@@ -133,10 +111,10 @@ const Deliverables = () => {
     setIsSaving(true)
     try {
       const payload = {
-        ...values,
+        ...formValues,
         projectId: activeProjectId,
         estimatedHours,
-        progress: values.status === 'approved' ? 100 : progress,
+        progress: formValues.status === 'approved' ? 100 : progress,
       }
       const savedItem = unwrapApiResponse(editingItem
         ? await httpClient.put(`/pm/deliverables/${editingItem.id}?projectId=${encodeURIComponent(activeProjectId)}`, payload)
@@ -164,9 +142,9 @@ const Deliverables = () => {
     }
   }
 
-  const handleReview = async (item, status) => {
+  const handleReview = (item, decision) => {
     if (isProjectClosed) {
-      await Swal.fire({
+      Swal.fire({
         icon: 'warning',
         title: 'Proyecto cerrado',
         text: 'No se pueden revisar entregables de un proyecto cerrado.',
@@ -174,43 +152,32 @@ const Deliverables = () => {
       })
       return
     }
-    let reviewNote = ''
-    if (status === 'returned') {
-      const result = await Swal.fire({
-        title: 'Devolver entregable',
-        input: 'textarea',
-        inputLabel: 'Indica las correcciones necesarias',
-        inputPlaceholder: 'Escribe las observaciones para el responsable…',
-        inputValidator: (value) => value.trim() ? undefined : 'Las observaciones son obligatorias.',
-        showCancelButton: true,
-        confirmButtonText: 'Devolver',
-        cancelButtonText: 'Cancelar',
-      })
-      if (!result.isConfirmed) return
-      reviewNote = result.value.trim()
-    } else {
-      const result = await Swal.fire({
-        icon: 'question',
-        title: '¿Aprobar entregable?',
-        text: `Se marcará "${item.title}" como aprobado.`,
-        showCancelButton: true,
-        confirmButtonText: 'Aprobar',
-        cancelButtonText: 'Cancelar',
-      })
-      if (!result.isConfirmed) return
-    }
+    setReviewingItem(item)
+    setInitialDecision(decision)
+    setIsReviewModalOpen(true)
+  }
 
+  const submitReview = async ({ decision, observations }) => {
+    if (!reviewingItem) return
+    const status = decision
+    setIsReviewing(true)
     try {
       const updatedItem = unwrapApiResponse(await httpClient.patch(
-        `/pm/deliverables/${item.id}?projectId=${encodeURIComponent(activeProjectId)}`,
-        { projectId: activeProjectId, status, progress: status === 'approved' ? 100 : item.progress, reviewNote },
+        `/pm/deliverables/${reviewingItem.id}?projectId=${encodeURIComponent(activeProjectId)}`,
+        {
+          projectId: activeProjectId,
+          status,
+          progress: status === 'approved' ? 100 : reviewingItem.progress,
+          reviewNote: observations,
+        },
       ))
       setDeliverables((current) => current.map((entry) => (
         entry.id === updatedItem.id ? updatedItem : entry
       )))
+      setIsReviewModalOpen(false)
       await Swal.fire({
         icon: 'success',
-        title: status === 'approved' ? 'Entregable aprobado' : 'Entregable devuelto',
+        title: status === 'approved' ? 'Entregable aprobado' : status === 'returned' ? 'Entregable devuelto' : 'Entregable rechazado',
         timer: 1400,
         showConfirmButton: false,
       })
@@ -221,6 +188,8 @@ const Deliverables = () => {
         text: requestError.message || 'Intenta de nuevo más tarde.',
         confirmButtonText: 'Aceptar',
       })
+    } finally {
+      setIsReviewing(false)
     }
   }
 
@@ -336,70 +305,23 @@ const Deliverables = () => {
         </div>
       </section>
 
-      {isModalOpen && (
-        <div className="pm-modal-backdrop">
-          <section aria-labelledby="deliverable-modal-title" aria-modal="true" className="pm-modal pm-modal--wide" role="dialog">
-            <div className="pm-modal-heading">
-              <div>
-                <span className="pm-eyebrow">PLANIFICACIÓN DEL PROYECTO</span>
-                <h2 id="deliverable-modal-title">{editingItem ? 'Editar entregable' : 'Crear entregable'}</h2>
-              </div>
-              <button aria-label="Cerrar modal" className="pm-icon-button" onClick={() => setIsModalOpen(false)} type="button">
-                <i className="fa-solid fa-xmark" />
-              </button>
-            </div>
-            <form className="pm-form" noValidate onSubmit={handleSave}>
-              <label className="pm-form-field">
-                <span>Nombre del entregable</span>
-                <input aria-invalid={Boolean(errors.title)} name="title" onChange={handleChange} value={values.title} />
-                {errors.title && <small className="pm-field-error">{errors.title}</small>}
-              </label>
-              <div className="pm-form-grid">
-                <label className="pm-form-field">
-                  <span>Responsable</span>
-                  <select name="responsibleId" onChange={handleChange} value={values.responsibleId}>
-                    <option value="">Sin asignar</option>
-                    {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
-                  </select>
-                </label>
-                <label className="pm-form-field">
-                  <span>Fecha límite</span>
-                  <input aria-invalid={Boolean(errors.dueDate)} name="dueDate" onChange={handleChange} type="date" value={values.dueDate} />
-                  {errors.dueDate && <small className="pm-field-error">{errors.dueDate}</small>}
-                </label>
-              </div>
-              <label className="pm-form-field">
-                <span>Criterios de aceptación</span>
-                <textarea aria-invalid={Boolean(errors.acceptanceCriteria)} name="acceptanceCriteria" onChange={handleChange} rows="3" value={values.acceptanceCriteria} />
-                {errors.acceptanceCriteria && <small className="pm-field-error">{errors.acceptanceCriteria}</small>}
-              </label>
-              <div className="pm-form-grid pm-form-grid--three">
-                <label className="pm-form-field">
-                  <span>Estado</span>
-                  <select name="status" onChange={handleChange} value={values.status}>
-                    {Object.entries(statusLabels).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
-                  </select>
-                </label>
-                <label className="pm-form-field">
-                  <span>Horas estimadas</span>
-                  <input min="0" name="estimatedHours" onChange={handleChange} type="number" value={values.estimatedHours} />
-                </label>
-                <label className="pm-form-field">
-                  <span>Avance (%)</span>
-                  <input max="100" min="0" name="progress" onChange={handleChange} type="number" value={values.progress} />
-                </label>
-              </div>
-              <div className="pm-modal-actions">
-                <button className="pm-secondary-button" onClick={() => setIsModalOpen(false)} type="button">Cancelar</button>
-                <button className="pm-primary-button" disabled={isSaving || isProjectClosed} type="submit">
-                  <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
-                  {isSaving ? 'Guardando…' : 'Guardar entregable'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+      <CrearEditarElementoModal
+        initialValue={editingItem}
+        isSaving={isSaving}
+        members={members}
+        mode="deliverable"
+        onClose={() => setIsModalOpen(false)}
+        onSubmit={handleSave}
+        open={isModalOpen}
+      />
+      <ValidarCorreccionesModal
+        initialDecision={initialDecision}
+        isSaving={isReviewing}
+        item={reviewingItem}
+        onClose={() => setIsReviewModalOpen(false)}
+        onSubmit={submitReview}
+        open={isReviewModalOpen}
+      />
     </section>
   )
 }

@@ -5,18 +5,11 @@ import { httpClient } from '../../api/httpClient.js'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
-import { useForm } from '../../hooks/useForm.js'
+import { ActualizarEvidenciaModal } from '../../components/modals/ActualizarEvidenciaModal.jsx'
 import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
 import { formatDate } from '../../utils/formatters.js'
 import '../../styles/pm.css'
 import '../../styles/collaborator.css'
-
-const emptyEvidenceForm = {
-  file: null,
-  link: '',
-  notes: '',
-  evidenceId: '',
-}
 
 const statusLabels = {
   approved: 'Aprobado',
@@ -35,22 +28,11 @@ const formatProjectDate = (value) => {
     .format(new Date(Number(year), Number(month) - 1, Number(day)))
 }
 
-const isValidHttpUrl = (value) => {
-  if (!value) return true
-  try {
-    const url = new URL(value)
-    return ['http:', 'https:'].includes(url.protocol)
-  } catch {
-    return false
-  }
-}
-
 const CollaboratorProjects = () => {
   const { activeProjectId, activeProject } = useOutletContext()
   const { user } = useAuth()
   const location = useLocation()
   const requestedTaskId = location.state?.taskId ?? ''
-  const { values, handleChange, reset } = useForm(emptyEvidenceForm)
   const [projects, setProjects] = useState([])
   const [tasks, setTasks] = useState([])
   const [projectFilter, setProjectFilter] = useState(activeProjectId || 'all')
@@ -104,66 +86,17 @@ const CollaboratorProjects = () => {
   }, [projectFilter, search, statusFilter, tasks])
 
   const openEvidenceModal = (task) => {
-    const latestEvidence = task.evidences?.[0]
     setSelectedTaskId(task.id)
-    reset({
-      file: null,
-      link: latestEvidence?.link ?? '',
-      notes: latestEvidence?.notes ?? '',
-      evidenceId: latestEvidence?.id ?? '',
-    })
     setIsModalOpen(true)
   }
 
   const closeEvidenceModal = () => {
     setIsModalOpen(false)
     setSelectedTaskId('')
-    reset({ ...emptyEvidenceForm })
   }
 
-  const handleSaveEvidence = async (event) => {
-    event.preventDefault()
+  const handleSaveEvidence = async (evidence) => {
     if (!selectedTask) return
-
-    const link = values.link.trim()
-    const notes = values.notes.trim()
-    if (!values.file && !link && !notes) {
-      await Swal.fire({
-        icon: 'warning',
-        title: 'Agrega una evidencia',
-        text: 'Adjunta un archivo, pega un enlace o escribe una nota antes de continuar.',
-        confirmButtonText: 'Entendido',
-      })
-      return
-    }
-    if (!isValidHttpUrl(link)) {
-      await Swal.fire({
-        icon: 'warning',
-        title: 'Enlace inválido',
-        text: 'Usa un enlace completo que comience con http:// o https://.',
-        confirmButtonText: 'Entendido',
-      })
-      return
-    }
-    if (values.file && values.file.size > 10 * 1024 * 1024) {
-      await Swal.fire({
-        icon: 'warning',
-        title: 'Archivo demasiado grande',
-        text: 'El archivo de evidencia no puede superar 10 MB.',
-        confirmButtonText: 'Entendido',
-      })
-      return
-    }
-
-    const confirmation = await Swal.fire({
-      icon: 'question',
-      title: 'Enviar evidencia a revisión',
-      text: `La evidencia se asociará a "${selectedTask.title}" y cambiará su estado a En revisión.`,
-      showCancelButton: true,
-      confirmButtonText: 'Enviar evidencia',
-      cancelButtonText: 'Seguir editando',
-    })
-    if (!confirmation.isConfirmed) return
 
     setIsSaving(true)
     setError('')
@@ -171,11 +104,12 @@ const CollaboratorProjects = () => {
       const payload = new FormData()
       payload.append('projectId', selectedTask.projectId)
       payload.append('userId', String(user?.id ?? user?.email ?? ''))
-      payload.append('fileName', values.file?.name ?? '')
-      payload.append('link', link)
-      payload.append('notes', notes)
-      payload.append('evidenceId', values.evidenceId)
-      if (values.file) payload.append('file', values.file)
+      payload.append('fileName', evidence.fileName)
+      payload.append('link', evidence.link)
+      payload.append('notes', evidence.notes)
+      payload.append('evidenceId', evidence.evidenceId ?? '')
+      payload.append('progress', String(evidence.progress))
+      if (evidence.file) payload.append('file', evidence.file)
 
       const result = unwrapApiResponse(await httpClient.post(
         `/collaborator/deliverables/${encodeURIComponent(selectedTask.id)}/evidence?projectId=${encodeURIComponent(selectedTask.projectId)}&userId=${encodeURIComponent(user?.id ?? user?.email ?? '')}`,
@@ -183,7 +117,7 @@ const CollaboratorProjects = () => {
       ))
       const savedTask = result?.task ?? result
       setTasks((current) => current.map((task) => (
-        task.id === savedTask.id ? savedTask : task
+        task.id === savedTask.id ? { ...savedTask, progress: evidence.progress } : task
       )))
       closeEvidenceModal()
       await Swal.fire({
@@ -327,48 +261,14 @@ const CollaboratorProjects = () => {
         </div>
       </section>
 
-      {isModalOpen && selectedTask && (
-        <div className="pm-modal-backdrop">
-          <section aria-labelledby="collab-evidence-title" aria-modal="true" className="pm-modal" role="dialog">
-            <div className="pm-modal-heading">
-              <div>
-                <span className="pm-eyebrow">EVIDENCIA DE ENTREGA</span>
-                <h2 id="collab-evidence-title">{selectedTask.title}</h2>
-              </div>
-              <button aria-label="Cerrar modal" className="pm-icon-button" onClick={closeEvidenceModal} type="button">
-                <i className="fa-solid fa-xmark" />
-              </button>
-            </div>
-            <form className="pm-form" onSubmit={handleSaveEvidence}>
-              <label className="pm-form-field">
-                <span>Archivo de evidencia</span>
-                <input accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.zip" name="file" onChange={handleChange} type="file" />
-                <small className="collab-form-help">Opcional · máximo 10 MB. También puedes compartir un enlace o una nota.</small>
-                {values.file && <span className="collab-file-name"><i className="fa-solid fa-paperclip" /> {values.file.name}</span>}
-              </label>
-              <label className="pm-form-field">
-                <span>Enlace de referencia</span>
-                <input name="link" onChange={handleChange} placeholder="https://…" type="url" value={values.link} />
-              </label>
-              <label className="pm-form-field">
-                <span>Notas de entrega</span>
-                <textarea name="notes" onChange={handleChange} placeholder="Describe qué contiene la evidencia o qué se debe revisar…" rows="4" value={values.notes} />
-              </label>
-              <div className="pm-change-notice">
-                <i className="fa-solid fa-circle-info" />
-                Al enviar, la actividad cambiará a En revisión.
-              </div>
-              <div className="pm-modal-actions">
-                <button className="pm-secondary-button" onClick={closeEvidenceModal} type="button">Cancelar</button>
-                <button className="pm-primary-button" disabled={isSaving} type="submit">
-                  <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} />
-                  {isSaving ? 'Enviando…' : 'Enviar a revisión'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+      <ActualizarEvidenciaModal
+        initialValue={selectedTask?.evidences?.[0]}
+        isSaving={isSaving}
+        onClose={closeEvidenceModal}
+        onSubmit={handleSaveEvidence}
+        open={isModalOpen && Boolean(selectedTask)}
+        task={selectedTask}
+      />
     </section>
   )
 }

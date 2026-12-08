@@ -4,6 +4,7 @@ import Swal from 'sweetalert2'
 import { httpClient } from '../../api/httpClient.js'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
+import { ValidarCorreccionesModal } from '../../components/modals/ValidarCorreccionesModal.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { useCurrency } from '../../hooks/useCurrency.js'
 import { useForm } from '../../hooks/useForm.js'
@@ -51,6 +52,10 @@ const ClientValidations = () => {
   const [statusFilter, setStatusFilter] = useState('all')
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isSavingId, setIsSavingId] = useState('')
+  const [reviewingItem, setReviewingItem] = useState(null)
+  const [reviewResource, setReviewResource] = useState('deliverables')
+  const [initialDecision, setInitialDecision] = useState('approved')
+  const [isReviewModalOpen, setIsReviewModalOpen] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
@@ -105,57 +110,37 @@ const ClientValidations = () => {
     })
   }, [modifications, statusFilter, values.search])
 
-  const decideItem = async (item, resource, decision) => {
-    const isDeliverable = resource === 'deliverables'
-    const title = isDeliverable ? item.title : item.summary
-    let reason = ''
+  const decideItem = (item, resource, decision) => {
+    setReviewingItem(item)
+    setReviewResource(resource)
+    setInitialDecision(decision)
+    setIsReviewModalOpen(true)
+  }
 
-    if (decision === 'rejected') {
-      const result = await Swal.fire({
-        title: `Motivo para rechazar`,
-        text: title,
-        input: 'textarea',
-        inputPlaceholder: 'Describe qué debe corregirse o aclararse…',
-        inputAttributes: { 'aria-label': 'Motivo obligatorio del rechazo' },
-        inputValidator: (value) => (
-          String(value ?? '').trim() ? undefined : 'Escribe el motivo para poder rechazar.'
-        ),
-        showCancelButton: true,
-        confirmButtonText: 'Confirmar rechazo',
-        cancelButtonText: 'Cancelar',
-        confirmButtonColor: '#e11d48',
-      })
-      if (!result.isConfirmed) return
-      reason = result.value.trim()
-    } else {
-      const result = await Swal.fire({
-        icon: 'question',
-        title: 'Confirmar aprobación',
-        text: `¿Apruebas ${isDeliverable ? 'el entregable' : 'la solicitud de cambio'} “${title}”?`,
-        showCancelButton: true,
-        confirmButtonText: 'Aprobar',
-        cancelButtonText: 'Volver',
-      })
-      if (!result.isConfirmed) return
-    }
-
-    setIsSavingId(item.id)
+  const submitDecision = async ({ decision, observations }) => {
+    if (!reviewingItem) return
+    const isDeliverable = reviewResource === 'deliverables'
+    const apiDecision = decision === 'approved' ? 'approved' : 'rejected'
+    const reason = observations.trim()
+    setIsSavingId(reviewingItem.id)
     setError('')
     try {
       const userId = String(user?.id ?? user?.email ?? '')
       const endpoint = isDeliverable ? 'deliverables' : 'modifications'
       const updatedItem = unwrapApiResponse(await httpClient.patch(
-        `/client/${endpoint}/${encodeURIComponent(item.id)}/decision?projectId=${encodeURIComponent(activeProjectId)}&userId=${encodeURIComponent(userId)}`,
-        { projectId: activeProjectId, userId, decision, reason },
+        `/client/${endpoint}/${encodeURIComponent(reviewingItem.id)}/decision?projectId=${encodeURIComponent(activeProjectId)}&userId=${encodeURIComponent(userId)}`,
+        { projectId: activeProjectId, userId, decision: apiDecision, reason },
       ))
       const updateItems = (items) => items.map((current) => (
         current.id === updatedItem.id ? updatedItem : current
       ))
       if (isDeliverable) setDeliverables(updateItems)
       else setModifications(updateItems)
+      setIsReviewModalOpen(false)
+      setReviewingItem(null)
       await Swal.fire({
         icon: 'success',
-        title: decision === 'approved' ? 'Aprobación registrada' : 'Rechazo registrado',
+        title: apiDecision === 'approved' ? 'Aprobación registrada' : 'Rechazo registrado',
         text: 'El panel del proyecto reflejará el nuevo estado.',
         timer: 1700,
         showConfirmButton: false,
@@ -171,6 +156,12 @@ const ClientValidations = () => {
     } finally {
       setIsSavingId('')
     }
+  }
+
+  const closeReviewModal = () => {
+    if (isSavingId) return
+    setIsReviewModalOpen(false)
+    setReviewingItem(null)
   }
 
   const deliverableColumns = [
@@ -414,6 +405,14 @@ const ClientValidations = () => {
           {isLoading && <span className="admin-loading-label">Actualizando…</span>}
         </div>
       </section>
+      <ValidarCorreccionesModal
+        initialDecision={initialDecision}
+        isSaving={Boolean(reviewingItem && isSavingId === reviewingItem.id)}
+        item={reviewingItem}
+        onClose={closeReviewModal}
+        onSubmit={submitDecision}
+        open={isReviewModalOpen}
+      />
     </section>
   )
 }

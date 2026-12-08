@@ -280,6 +280,11 @@ const handleEvidenceRequest = (method, path, body, state) => {
   const evidenceIndex = task.evidences.findIndex((item) => item.id === evidence.id)
   if (evidenceIndex < 0) task.evidences.unshift(evidence)
   else task.evidences[evidenceIndex] = evidence
+  const progress = Number(getBodyValue(body, 'progress') ?? task.progress ?? 0)
+  if (!Number.isFinite(progress) || progress < 0 || progress > 100) {
+    throw createError('El porcentaje de avance debe estar entre 0% y 100%.')
+  }
+  task.progress = progress
   task.status = 'under_review'
   task.reviewObservations = ''
 
@@ -319,6 +324,10 @@ const handleHoursRequest = (method, path, body, state) => {
   if (description.length < 8) {
     throw createError('Describe el trabajo realizado con al menos 8 caracteres.')
   }
+  const evidenceFile = getBodyValue(body, 'file')
+  if (evidenceFile && Number(evidenceFile.size) > 10 * 1024 * 1024) {
+    throw createError('El archivo de evidencia no puede superar 10 MB.')
+  }
   if (!allowedStatuses.includes(status)) {
     throw createError('Selecciona si guardar borrador o enviar a validación.')
   }
@@ -333,7 +342,9 @@ const handleHoursRequest = (method, path, body, state) => {
     progress,
     status,
     description,
-    evidenceFileName: String(getBodyValue(body, 'fileName') ?? getBodyValue(body, 'file')?.name ?? ''),
+    evidenceFileName: String(getBodyValue(body, 'fileName') ?? evidenceFile?.name ?? ''),
+    evidenceLink: String(getBodyValue(body, 'evidenceLink') ?? ''),
+    evidenceNotes: String(getBodyValue(body, 'evidenceNotes') ?? ''),
     reviewNote: '',
   }
   state.hours.unshift(entry)

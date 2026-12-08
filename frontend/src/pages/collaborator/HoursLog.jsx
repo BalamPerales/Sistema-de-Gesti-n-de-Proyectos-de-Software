@@ -5,6 +5,7 @@ import { httpClient } from '../../api/httpClient.js'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
+import { ActualizarEvidenciaModal } from '../../components/modals/ActualizarEvidenciaModal.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { useForm } from '../../hooks/useForm.js'
 import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
@@ -19,6 +20,9 @@ const emptyHourForm = {
   progress: 0,
   description: '',
   evidenceFile: null,
+  evidenceFileName: '',
+  evidenceLink: '',
+  evidenceNotes: '',
 }
 
 const hourFormRules = {
@@ -70,7 +74,7 @@ const HoursLog = () => {
     projectId: activeProjectId ?? '',
     taskId: location.state?.taskId ?? '',
   }
-  const { values, errors, handleChange, reset, validate } = useForm(initialValues, hourFormRules)
+  const { values, errors, handleChange, reset, setFieldValue, validate } = useForm(initialValues, hourFormRules)
   const [projects, setProjects] = useState([])
   const [tasks, setTasks] = useState([])
   const [entries, setEntries] = useState([])
@@ -80,8 +84,26 @@ const HoursLog = () => {
   const [isLoadingProjects, setIsLoadingProjects] = useState(true)
   const [isLoadingHistory, setIsLoadingHistory] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
+  const [isEvidenceModalOpen, setIsEvidenceModalOpen] = useState(false)
   const [error, setError] = useState('')
   const selectedProjectId = values.projectId || activeProjectId || ''
+  const selectedTask = tasks.find((task) => task.id === values.taskId)
+
+  const handleAttachEvidence = async (evidence) => {
+    setFieldValue('evidenceFile', evidence.file)
+    setFieldValue('evidenceFileName', evidence.fileName)
+    setFieldValue('evidenceLink', evidence.link)
+    setFieldValue('evidenceNotes', evidence.notes)
+    setFieldValue('progress', String(evidence.progress))
+    setIsEvidenceModalOpen(false)
+    await Swal.fire({
+      icon: 'success',
+      title: 'Evidencia adjuntada',
+      text: 'Se enviará junto con el registro de horas.',
+      timer: 1400,
+      showConfirmButton: false,
+    })
+  }
 
   useEffect(() => {
     let isMounted = true
@@ -223,7 +245,9 @@ const HoursLog = () => {
       payload.append('progress', String(progressValue))
       payload.append('description', values.description.trim())
       payload.append('status', status)
-      payload.append('fileName', values.evidenceFile?.name ?? '')
+      payload.append('fileName', values.evidenceFile?.name ?? values.evidenceFileName)
+      payload.append('evidenceLink', values.evidenceLink)
+      payload.append('evidenceNotes', values.evidenceNotes)
       if (values.evidenceFile) payload.append('file', values.evidenceFile)
 
       const entry = unwrapApiResponse(await httpClient.post('/collaborator/hours', payload))
@@ -288,6 +312,14 @@ const HoursLog = () => {
       render: (entry) => entry.reviewNote
         ? <span className="collab-review-note">{entry.reviewNote}</span>
         : <span className="pm-muted-cell">{entry.description}</span>,
+    },
+    {
+      key: 'evidence',
+      label: 'Evidencia',
+      render: (entry) => entry.evidenceLink
+        ? <a href={entry.evidenceLink} rel="noreferrer" target="_blank">{entry.evidenceFileName || 'Abrir evidencia'}</a>
+        : <span>{entry.evidenceFileName || '—'}</span>,
+      exportValue: (entry) => entry.evidenceFileName || entry.evidenceLink || '',
     },
   ]
 
@@ -372,12 +404,18 @@ const HoursLog = () => {
                 />
                 {errors.description && <small className="collab-form-error">{errors.description}</small>}
               </label>
-              <label className="pm-form-field collab-hours-evidence">
+              <div className="pm-form-field collab-hours-evidence">
                 <span>Evidencia opcional</span>
-                <input accept=".pdf,.png,.jpg,.jpeg,.doc,.docx,.xls,.xlsx,.zip" name="evidenceFile" onChange={handleChange} type="file" />
-                <small className="collab-form-help">Archivo opcional · máximo 10 MB.</small>
-                {values.evidenceFile && <span className="collab-file-name"><i className="fa-solid fa-paperclip" /> {values.evidenceFile.name}</span>}
-              </label>
+                <button
+                  className="pm-secondary-button"
+                  disabled={!selectedTask}
+                  onClick={() => setIsEvidenceModalOpen(true)}
+                  type="button"
+                >
+                  <i className="fa-solid fa-paperclip" /> {values.evidenceFileName || values.evidenceLink || values.evidenceNotes ? 'Actualizar evidencia' : 'Adjuntar evidencia'}
+                </button>
+                <small className="collab-form-help">La evidencia se incluirá al enviar este registro.</small>
+              </div>
             </div>
             <div className="collab-form-actions">
               <button
@@ -432,6 +470,18 @@ const HoursLog = () => {
             <span>{filteredEntries.length} de {entries.length} registros de esta semana</span>
             {isLoadingHistory && <span className="admin-loading-label">Actualizando historial…</span>}
           </div>
+          <ActualizarEvidenciaModal
+            initialValue={{
+              fileName: values.evidenceFileName,
+              link: values.evidenceLink,
+              notes: values.evidenceNotes,
+              progress: values.progress,
+            }}
+            onClose={() => setIsEvidenceModalOpen(false)}
+            onSubmit={handleAttachEvidence}
+            open={isEvidenceModalOpen}
+            task={selectedTask}
+          />
         </section>
       </div>
     </section>

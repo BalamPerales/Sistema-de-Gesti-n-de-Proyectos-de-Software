@@ -440,14 +440,16 @@ const handleModificationRequest = (method, path, body) => {
   if (method === 'GET' && !id) return { handled: true, data: clone(list) }
   if (method === 'POST' && !id) {
     const summary = String(body?.summary ?? '').trim()
+    const justification = String(body?.justification ?? '').trim()
     const type = String(body?.type ?? '').trim()
-    if (!summary || !type) throw createError('Indica el tipo y el resumen del cambio.')
+    if (!summary || !justification || !type) throw createError('Indica el tipo, el resumen y la justificación del cambio.')
     const item = {
       id: `chg-demo-${++idSequence}`,
       projectId,
       type,
       requester: String(body?.requester ?? 'Project Manager'),
       summary,
+      justification,
       impactDays: Number(body?.impactDays) || 0,
       budgetImpactMxn: Number(body?.budgetImpactMxn) || 0,
       status: 'pending',
@@ -473,6 +475,7 @@ const handleModificationRequest = (method, path, body) => {
       budgetImpactMxn: Number(body?.budgetImpactMxn ?? list[index].budgetImpactMxn) || 0,
     }
     if (!String(updatedItem.summary).trim() || updatedItem.impactDays < 0
+      || !String(updatedItem.justification ?? '').trim()
       || !Number.isFinite(updatedItem.budgetImpactMxn)) {
       throw createError('El resumen y los impactos de la solicitud deben ser válidos.')
     }

@@ -3,30 +3,16 @@ import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
 import { httpClient } from '../../api/httpClient.js'
 import { DataTable } from '../../components/shared/DataTable.jsx'
-import { useForm } from '../../hooks/useForm.js'
+import { CrearEditarElementoModal } from '../../components/modals/CrearEditarElementoModal.jsx'
 import { useCurrency } from '../../hooks/useCurrency.js'
 import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
 import { formatNumber } from '../../utils/formatters.js'
 import '../../styles/pm.css'
 
-const emptyMemberForm = {
-  name: '',
-  profile: '',
-  commercialRateMxn: '',
-  internalRateMxn: '',
-  estimatedHours: '',
-}
-
 const PmProjectsTeams = () => {
   const { activeProjectId, activeProject } = useOutletContext()
   const isProjectClosed = activeProject?.status === 'Cerrado'
   const { formatCurrency } = useCurrency()
-  const { values, errors, handleChange, reset, validate } = useForm(emptyMemberForm, {
-    name: { required: true, minLength: 2 },
-    profile: { required: true, minLength: 2 },
-    commercialRateMxn: { required: true },
-    internalRateMxn: { required: true },
-  })
   const [members, setMembers] = useState([])
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isSaving, setIsSaving] = useState(false)
@@ -57,28 +43,18 @@ const PmProjectsTeams = () => {
 
   const openCreateModal = () => {
     setEditingMember(null)
-    reset({ ...emptyMemberForm })
     setIsModalOpen(true)
   }
 
   const openEditModal = (member) => {
     setEditingMember(member)
-    reset({
-      name: member.name,
-      profile: member.profile,
-      commercialRateMxn: String(member.commercialRateMxn),
-      internalRateMxn: String(member.internalRateMxn),
-      estimatedHours: String(member.estimatedHours ?? 0),
-    })
     setIsModalOpen(true)
   }
 
-  const handleSave = async (event) => {
-    event.preventDefault()
-    if (!validate()) return
-    const commercialRateMxn = Number(values.commercialRateMxn)
-    const internalRateMxn = Number(values.internalRateMxn)
-    if (commercialRateMxn <= 0 || internalRateMxn <= 0 || Number(values.estimatedHours || 0) < 0) {
+  const handleSave = async (formValues) => {
+    const commercialRateMxn = Number(formValues.commercialRateMxn)
+    const internalRateMxn = Number(formValues.internalRateMxn)
+    if (commercialRateMxn <= 0 || internalRateMxn <= 0 || Number(formValues.estimatedHours || 0) < 0) {
       await Swal.fire({
         icon: 'warning',
         title: 'Revisa las tarifas y horas',
@@ -91,11 +67,11 @@ const PmProjectsTeams = () => {
     setIsSaving(true)
     try {
       const payload = {
-        ...values,
+        ...formValues,
         projectId: activeProjectId,
         commercialRateMxn,
         internalRateMxn,
-        estimatedHours: Number(values.estimatedHours) || 0,
+        estimatedHours: Number(formValues.estimatedHours) || 0,
       }
       const savedMember = unwrapApiResponse(editingMember
         ? await httpClient.put(`/pm/team/${editingMember.id}?projectId=${encodeURIComponent(activeProjectId)}`, payload)
@@ -224,56 +200,14 @@ const PmProjectsTeams = () => {
         </div>
       </section>
 
-      {isModalOpen && (
-        <div className="pm-modal-backdrop">
-          <section aria-labelledby="team-modal-title" aria-modal="true" className="pm-modal" role="dialog">
-            <div className="pm-modal-heading">
-              <div>
-                <span className="pm-eyebrow">EQUIPO DEL PROYECTO</span>
-                <h2 id="team-modal-title">{editingMember ? 'Editar integrante' : 'Asignar integrante'}</h2>
-              </div>
-              <button aria-label="Cerrar modal" className="pm-icon-button" onClick={() => setIsModalOpen(false)} type="button">
-                <i className="fa-solid fa-xmark" />
-              </button>
-            </div>
-            <form className="pm-form" noValidate onSubmit={handleSave}>
-              <label className="pm-form-field">
-                <span>Nombre</span>
-                <input aria-invalid={Boolean(errors.name)} name="name" onChange={handleChange} value={values.name} />
-                {errors.name && <small className="pm-field-error">{errors.name}</small>}
-              </label>
-              <label className="pm-form-field">
-                <span>Perfil técnico</span>
-                <input aria-invalid={Boolean(errors.profile)} name="profile" onChange={handleChange} placeholder="Ej. Desarrollador Backend" value={values.profile} />
-                {errors.profile && <small className="pm-field-error">{errors.profile}</small>}
-              </label>
-              <div className="pm-form-grid">
-                <label className="pm-form-field">
-                  <span>Tarifa comercial (MXN/h)</span>
-                  <input aria-invalid={Boolean(errors.commercialRateMxn)} min="0.01" name="commercialRateMxn" onChange={handleChange} type="number" value={values.commercialRateMxn} />
-                  {errors.commercialRateMxn && <small className="pm-field-error">{errors.commercialRateMxn}</small>}
-                </label>
-                <label className="pm-form-field">
-                  <span>Costo interno (MXN/h)</span>
-                  <input aria-invalid={Boolean(errors.internalRateMxn)} min="0.01" name="internalRateMxn" onChange={handleChange} type="number" value={values.internalRateMxn} />
-                  {errors.internalRateMxn && <small className="pm-field-error">{errors.internalRateMxn}</small>}
-                </label>
-              </div>
-              <label className="pm-form-field">
-                <span>Horas estimadas asignadas</span>
-                <input min="0" name="estimatedHours" onChange={handleChange} type="number" value={values.estimatedHours} />
-              </label>
-              <div className="pm-modal-actions">
-                <button className="pm-secondary-button" onClick={() => setIsModalOpen(false)} type="button">Cancelar</button>
-                <button className="pm-primary-button" disabled={isSaving || isProjectClosed} type="submit">
-                  <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
-                  {isSaving ? 'Guardando…' : 'Guardar integrante'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+      <CrearEditarElementoModal
+        initialValue={editingMember}
+        isSaving={isSaving}
+        mode="member"
+        onClose={() => setIsModalOpen(false)}
+        onSubmit={handleSave}
+        open={isModalOpen}
+      />
     </section>
   )
 }

@@ -5,19 +5,12 @@ import { httpClient } from '../../api/httpClient.js'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
+import { SolicitudCambioModal } from '../../components/modals/SolicitudCambioModal.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { useCurrency } from '../../hooks/useCurrency.js'
-import { useForm } from '../../hooks/useForm.js'
 import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
 import { formatDate } from '../../utils/formatters.js'
 import '../../styles/pm.css'
-
-const emptyModificationForm = {
-  type: 'Alcance',
-  summary: '',
-  impactDays: 0,
-  budgetImpactMxn: 0,
-}
 
 const statusLabels = {
   pending: 'Pendiente de aprobación',
@@ -46,10 +39,6 @@ const Modifications = () => {
   const isProjectClosed = activeProject?.status === 'Cerrado'
   const { user } = useAuth()
   const { formatCurrency } = useCurrency()
-  const { values, errors, handleChange, reset, validate } = useForm(emptyModificationForm, {
-    type: { required: true },
-    summary: { required: true, minLength: 8 },
-  })
   const [requests, setRequests] = useState([])
   const [search, setSearch] = useState('')
   const [week, setWeek] = useState(getCurrentWeekRange)
@@ -95,23 +84,15 @@ const Modifications = () => {
 
   const openCreateModal = () => {
     setEditingRequest(null)
-    reset({ ...emptyModificationForm })
     setIsModalOpen(true)
   }
 
   const openEditModal = (request) => {
     setEditingRequest(request)
-    reset({
-      type: request.type,
-      summary: request.summary,
-      impactDays: String(request.impactDays ?? 0),
-      budgetImpactMxn: String(request.budgetImpactMxn ?? 0),
-    })
     setIsModalOpen(true)
   }
 
-  const handleSave = async (event) => {
-    event.preventDefault()
+  const handleSave = async (formValues) => {
     if (isProjectClosed) {
       await Swal.fire({
         icon: 'warning',
@@ -121,9 +102,8 @@ const Modifications = () => {
       })
       return
     }
-    if (!validate()) return
-    const impactDays = Number(values.impactDays)
-    const budgetImpactMxn = Number(values.budgetImpactMxn)
+    const impactDays = Number(formValues.impactDays)
+    const budgetImpactMxn = Number(formValues.budgetImpactMxn)
     if (!Number.isFinite(impactDays) || impactDays < 0 || !Number.isFinite(budgetImpactMxn)) {
       await Swal.fire({
         icon: 'warning',
@@ -137,7 +117,7 @@ const Modifications = () => {
     setIsSaving(true)
     try {
       const payload = {
-        ...values,
+        ...formValues,
         projectId: activeProjectId,
         requester: user?.name ?? 'Project Manager',
         impactDays,
@@ -183,7 +163,12 @@ const Modifications = () => {
     {
       key: 'summary',
       label: 'Resumen del cambio',
-      render: (request) => <span className="pm-change-summary">{request.summary}</span>,
+      render: (request) => (
+        <span className="pm-change-summary">
+          <strong>{request.summary}</strong>
+          {request.justification && <small>{request.justification}</small>}
+        </span>
+      ),
     },
     {
       key: 'impact',
@@ -270,60 +255,14 @@ const Modifications = () => {
         </div>
       </section>
 
-      {isModalOpen && (
-        <div className="pm-modal-backdrop">
-          <section aria-labelledby="change-modal-title" aria-modal="true" className="pm-modal pm-modal--wide" role="dialog">
-            <div className="pm-modal-heading">
-              <div>
-                <span className="pm-eyebrow">SOLICITUD DE CAMBIO</span>
-                <h2 id="change-modal-title">{editingRequest ? 'Editar solicitud pendiente' : 'Agregar solicitud'}</h2>
-              </div>
-              <button aria-label="Cerrar modal" className="pm-icon-button" onClick={() => setIsModalOpen(false)} type="button">
-                <i className="fa-solid fa-xmark" />
-              </button>
-            </div>
-            <form className="pm-form" noValidate onSubmit={handleSave}>
-              <label className="pm-form-field">
-                <span>Tipo de cambio</span>
-                <select name="type" onChange={handleChange} value={values.type}>
-                  <option value="Alcance">Alcance</option>
-                  <option value="Tiempo">Tiempo</option>
-                  <option value="Costo">Costo</option>
-                  <option value="Alcance, tiempo y costo">Alcance, tiempo y costo</option>
-                </select>
-                {errors.type && <small className="pm-field-error">{errors.type}</small>}
-              </label>
-              <label className="pm-form-field">
-                <span>Resumen y justificación del cambio</span>
-                <textarea aria-invalid={Boolean(errors.summary)} name="summary" onChange={handleChange} rows="4" value={values.summary} />
-                {errors.summary && <small className="pm-field-error">{errors.summary}</small>}
-              </label>
-              <div className="pm-form-grid">
-                <label className="pm-form-field">
-                  <span>Impacto estimado en cronograma (días)</span>
-                  <input min="0" name="impactDays" onChange={handleChange} type="number" value={values.impactDays} />
-                </label>
-                <label className="pm-form-field">
-                  <span>Impacto presupuestal (MXN)</span>
-                  <input name="budgetImpactMxn" onChange={handleChange} step="0.01" type="number" value={values.budgetImpactMxn} />
-                  <small>Usa un valor negativo si el cambio reduce el presupuesto.</small>
-                </label>
-              </div>
-              <div className="pm-change-notice">
-                <i className="fa-solid fa-circle-info" />
-                La solicitud quedará pendiente; la aprobación final corresponde al cliente.
-              </div>
-              <div className="pm-modal-actions">
-                <button className="pm-secondary-button" onClick={() => setIsModalOpen(false)} type="button">Cancelar</button>
-                <button className="pm-primary-button" disabled={isSaving || isProjectClosed} type="submit">
-                  <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} />
-                  {isSaving ? 'Guardando…' : 'Registrar solicitud'}
-                </button>
-              </div>
-            </form>
-          </section>
-        </div>
-      )}
+      <SolicitudCambioModal
+        initialValue={editingRequest}
+        isSaving={isSaving}
+        onClose={() => setIsModalOpen(false)}
+        onSubmit={handleSave}
+        open={isModalOpen}
+        projectName={activeProject?.name}
+      />
     </section>
   )
 }

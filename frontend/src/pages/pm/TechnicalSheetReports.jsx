@@ -5,6 +5,7 @@ import { httpClient } from '../../api/httpClient.js'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
+import { CierreProyectoModal } from '../../components/modals/CierreProyectoModal.jsx'
 import { useAuth } from '../../hooks/useAuth.js'
 import { useCurrency } from '../../hooks/useCurrency.js'
 import { unwrapApiResponse } from '../../utils/apiResponse.js'
@@ -151,6 +152,7 @@ const TechnicalSheetReports = () => {
   const [recentReports, setRecentReports] = useState([])
   const [hasPreview, setHasPreview] = useState(false)
   const [closureSummary, setClosureSummary] = useState('')
+  const [isCloseModalOpen, setIsCloseModalOpen] = useState(false)
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isClosing, setIsClosing] = useState(false)
   const [error, setError] = useState('')
@@ -251,6 +253,12 @@ const TechnicalSheetReports = () => {
     .filter((entry) => entry.status === 'approved')
     .reduce((total, entry) => total + (Number(entry.hours) || 0), 0)
   const projectProgress = Number(reportData?.progress ?? project?.progress) || 0
+  const closureMetrics = [
+    { label: 'Avance general', value: `${projectProgress}%` },
+    { label: 'Presupuesto ejecutado', value: formatCurrency(reportData?.budgetExercised ?? 0, 'MXN') },
+    { label: 'Entregables aprobados', value: `${deliverables.filter((item) => item.status === 'approved').length} / ${deliverables.length}` },
+    { label: 'Horas aprobadas', value: `${formatNumber(approvedHours)} h` },
+  ]
 
   const handleGeneratePreview = () => {
     const selectedReport = reportOptions.find((option) => option.id === reportType)
@@ -272,39 +280,20 @@ const TechnicalSheetReports = () => {
     setActiveTab('reports')
   }
 
-  const handleCloseProject = async () => {
+  const handleCloseProject = async ({ password, closureSummary: finalSummary }) => {
     if (!canCloseProject || isProjectClosed || !activeProjectId) return
-
-    const result = await Swal.fire({
-      icon: 'warning',
-      title: 'Cerrar proyecto definitivamente',
-      text: `Confirma el cierre de "${projectName}". Esta acción bloqueará las modificaciones del proyecto. Ingresa tu contraseña para continuar.`,
-      input: 'password',
-      inputLabel: 'Contraseña de confirmación',
-      inputPlaceholder: 'Contraseña actual',
-      inputAttributes: {
-        autocomplete: 'current-password',
-        autocapitalize: 'off',
-      },
-      inputValidator: (value) => value.trim() ? undefined : 'La contraseña es obligatoria.',
-      showCancelButton: true,
-      confirmButtonText: 'Cerrar definitivamente',
-      cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#dc3545',
-      focusCancel: true,
-    })
-    if (!result.isConfirmed) return
 
     setIsClosing(true)
     setError('')
+    setClosureSummary(finalSummary)
     try {
       const response = unwrapApiResponse(await httpClient.post(
         `/pm/projects/${encodeURIComponent(activeProjectId)}/close`,
         {
           projectId: activeProjectId,
-          password: result.value,
+          password,
           closedBy: user?.name ?? 'Project Manager',
-          closureSummary: closureSummary.trim(),
+          closureSummary: finalSummary,
         },
       ))
       if (response?.project) {
@@ -317,6 +306,7 @@ const TechnicalSheetReports = () => {
       } catch (requestError) {
         refreshError = requestError.message || 'No se pudo actualizar el estado del encabezado.'
       }
+      setIsCloseModalOpen(false)
       await Swal.fire({
         icon: refreshError ? 'warning' : 'success',
         title: refreshError ? 'Proyecto cerrado' : 'Cierre completado',
@@ -694,7 +684,7 @@ const TechnicalSheetReports = () => {
                   <button
                     className="pm-primary-button pm-danger-button"
                     disabled={!canCloseProject || isProjectClosed || isClosing}
-                    onClick={handleCloseProject}
+                    onClick={() => setIsCloseModalOpen(true)}
                     type="button"
                   >
                     <i className={`fa-solid ${isClosing ? 'fa-spinner fa-spin' : isProjectClosed ? 'fa-lock' : 'fa-file-circle-check'}`} />
@@ -709,6 +699,15 @@ const TechnicalSheetReports = () => {
           )}
         </>
       )}
+      <CierreProyectoModal
+        initialSummary={closureSummary || project?.closureSummary || ''}
+        isSaving={isClosing}
+        metrics={closureMetrics}
+        onClose={() => setIsCloseModalOpen(false)}
+        onSubmit={handleCloseProject}
+        open={isCloseModalOpen && canCloseProject && !isProjectClosed}
+        projectName={projectName}
+      />
     </section>
   )
 }
