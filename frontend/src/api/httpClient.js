@@ -1,6 +1,7 @@
 import { handleAdminFallback } from './adminFallback.js'
 import { handlePmFallback } from './pmFallback.js'
 import { handleCollaboratorFallback } from './collaboratorFallback.js'
+import { handleClientFallback } from './clientFallback.js'
 
 const fallbackResponses = {
   'GET /dashboard/summary': {
@@ -67,6 +68,12 @@ const getRequestFallback = (method, path, body) => {
     if (collaboratorResult.handled) {
       console.warn(`[httpClient] API no disponible; usando datos demo para ${method} ${path}.`)
       return { handled: true, data: collaboratorResult.data }
+    }
+
+    const clientResult = handleClientFallback(method, path, body)
+    if (clientResult.handled) {
+      console.warn(`[httpClient] API no disponible; usando datos demo para ${method} ${path}.`)
+      return { handled: true, data: clientResult.data }
     }
   }
 

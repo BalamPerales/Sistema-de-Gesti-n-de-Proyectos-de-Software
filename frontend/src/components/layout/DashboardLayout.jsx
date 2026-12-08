@@ -52,7 +52,7 @@ const DashboardLayout = () => {
   const role = user?.role
   const navigation = navigationByRole[role] ?? []
   const hasProjectContext = [roles.projectManager, roles.collaborator, roles.client].includes(role)
-  const isProjectBackedRole = [roles.projectManager, roles.collaborator].includes(role)
+  const isProjectBackedRole = [roles.projectManager, roles.collaborator, roles.client].includes(role)
   const selectedProject = accessibleProjects.find((project) => project.id === activeProjectId)
 
   const getAccessibleProjects = useCallback(async () => {
@@ -62,6 +62,10 @@ const DashboardLayout = () => {
     if (role === roles.collaborator) {
       const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
       return toApiCollection(await httpClient.get(`/collaborator/projects?userId=${userId}`))
+    }
+    if (role === roles.client) {
+      const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
+      return toApiCollection(await httpClient.get(`/client/projects?userId=${userId}`))
     }
     return []
   }, [role, user?.email, user?.id])
@@ -221,13 +225,7 @@ const DashboardLayout = () => {
                           <option key={project.id} value={project.id}>{project.name}</option>
                         ))
                         : <option value="">Sin proyectos asignados</option>
-                      : (
-                        <>
-                          <option>Plataforma SGP</option>
-                          <option>Portal de clientes</option>
-                          <option>App de seguimiento</option>
-                        </>
-                      )}
+                      : <option>{activeProject}</option>}
                   </select>
                 </label>
                 {isProjectBackedRole && projectLoadError
@@ -262,7 +260,7 @@ const DashboardLayout = () => {
 
         <main className="workspace-content">
           <Outlet
-            context={isProjectBackedRole
+            context={hasProjectContext
               ? {
                 activeProjectId,
                 activeProject: selectedProject,
