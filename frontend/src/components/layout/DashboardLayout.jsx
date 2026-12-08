@@ -44,7 +44,7 @@ const DashboardLayout = () => {
   const navigate = useNavigate()
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
   const [activeProject, setActiveProject] = useState('Plataforma SGP')
-  const [pmProjects, setPmProjects] = useState([])
+  const [accessibleProjects, setAccessibleProjects] = useState([])
   const [activeProjectId, setActiveProjectId] = useState(() => (
     window.sessionStorage.getItem('sgp-active-project-id') ?? ''
   ))
@@ -52,43 +52,56 @@ const DashboardLayout = () => {
   const role = user?.role
   const navigation = navigationByRole[role] ?? []
   const hasProjectContext = [roles.projectManager, roles.collaborator, roles.client].includes(role)
-  const selectedPmProject = pmProjects.find((project) => project.id === activeProjectId)
+  const isProjectBackedRole = [roles.projectManager, roles.collaborator].includes(role)
+  const selectedProject = accessibleProjects.find((project) => project.id === activeProjectId)
+
+  const getAccessibleProjects = useCallback(async () => {
+    if (role === roles.projectManager) {
+      return toApiCollection(await httpClient.get('/pm/projects'))
+    }
+    if (role === roles.collaborator) {
+      const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
+      return toApiCollection(await httpClient.get(`/collaborator/projects?userId=${userId}`))
+    }
+    return []
+  }, [role, user?.email, user?.id])
 
   const refreshProjects = useCallback(async () => {
-    if (role !== roles.projectManager) return
-
+    if (!isProjectBackedRole) return
     try {
-      const projectList = toApiCollection(await httpClient.get('/pm/projects'))
+      const projectList = await getAccessibleProjects()
       setProjectLoadError('')
-      setPmProjects(projectList)
+      setAccessibleProjects(projectList)
       const storedId = window.sessionStorage.getItem('sgp-active-project-id')
       const selectedId = projectList.some((project) => project.id === storedId)
         ? storedId
         : projectList[0]?.id ?? ''
       setActiveProjectId(selectedId)
       if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', selectedId)
+      else window.sessionStorage.removeItem('sgp-active-project-id')
     } catch (requestError) {
       setProjectLoadError(requestError.message || 'No se pudieron cargar los proyectos.')
       throw requestError
     }
-  }, [role])
+  }, [getAccessibleProjects, isProjectBackedRole])
 
   useEffect(() => {
-    if (role !== roles.projectManager) return undefined
+    if (!isProjectBackedRole) return undefined
     let isMounted = true
 
     const loadProjects = async () => {
       try {
-        const projectList = toApiCollection(await httpClient.get('/pm/projects'))
+        const projectList = await getAccessibleProjects()
         if (!isMounted) return
         setProjectLoadError('')
-        setPmProjects(projectList)
+        setAccessibleProjects(projectList)
         const storedId = window.sessionStorage.getItem('sgp-active-project-id')
         const selectedId = projectList.some((project) => project.id === storedId)
           ? storedId
           : projectList[0]?.id ?? ''
         setActiveProjectId(selectedId)
         if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', selectedId)
+        else window.sessionStorage.removeItem('sgp-active-project-id')
       } catch (requestError) {
         if (isMounted) setProjectLoadError(requestError.message || 'No se pudieron cargar los proyectos.')
       }
@@ -99,20 +112,21 @@ const DashboardLayout = () => {
     return () => {
       isMounted = false
     }
-  }, [role])
+  }, [getAccessibleProjects, isProjectBackedRole])
 
   const handleLogout = () => {
     logout()
     navigate('/login', { replace: true })
   }
 
+  const selectActiveProject = (projectId) => {
+    if (!isProjectBackedRole) return
+    setActiveProjectId(projectId)
+    window.sessionStorage.setItem('sgp-active-project-id', projectId)
+  }
+
   const handleProjectChange = (event) => {
-    if (role === roles.projectManager) {
-      const projectId = event.target.value
-      setActiveProjectId(projectId)
-      window.sessionStorage.setItem('sgp-active-project-id', projectId)
-      return
-    }
+    if (isProjectBackedRole) return selectActiveProject(event.target.value)
     setActiveProject(event.target.value)
   }
 
@@ -197,14 +211,16 @@ const DashboardLayout = () => {
                   <span>PROYECTO ACTIVO</span>
                   <select
                     aria-label="Seleccionar proyecto activo"
-                    disabled={role === roles.projectManager && !pmProjects.length}
+                    disabled={isProjectBackedRole && !accessibleProjects.length}
                     onChange={handleProjectChange}
-                    value={role === roles.projectManager ? activeProjectId : activeProject}
+                    value={isProjectBackedRole ? activeProjectId : activeProject}
                   >
-                    {role === roles.projectManager
-                      ? pmProjects.map((project) => (
-                        <option key={project.id} value={project.id}>{project.name}</option>
-                      ))
+                    {isProjectBackedRole
+                      ? accessibleProjects.length
+                        ? accessibleProjects.map((project) => (
+                          <option key={project.id} value={project.id}>{project.name}</option>
+                        ))
+                        : <option value="">Sin proyectos asignados</option>
                       : (
                         <>
                           <option>Plataforma SGP</option>
@@ -214,9 +230,9 @@ const DashboardLayout = () => {
                       )}
                   </select>
                 </label>
-                {role === roles.projectManager && projectLoadError
+                {isProjectBackedRole && projectLoadError
                   ? <span className="project-load-error" role="alert">{projectLoadError}</span>
-                  : <span className="project-status"><i /> {selectedPmProject?.status ?? 'En Curso'}</span>}
+                  : <span className="project-status"><i /> {selectedProject?.status ?? 'En Curso'}</span>}
               </div>
             )}
           </div>
@@ -246,14 +262,15 @@ const DashboardLayout = () => {
 
         <main className="workspace-content">
           <Outlet
-            context={role === roles.projectManager
+            context={isProjectBackedRole
               ? {
                 activeProjectId,
-                activeProject: selectedPmProject,
+                activeProject: selectedProject,
                 refreshProjects,
+                selectActiveProject,
               }
               : undefined}
-            key={role === roles.projectManager ? activeProjectId : 'current-layout'}
+            key={isProjectBackedRole ? `${role}-${activeProjectId}` : 'current-layout'}
           />
         </main>
       </div>

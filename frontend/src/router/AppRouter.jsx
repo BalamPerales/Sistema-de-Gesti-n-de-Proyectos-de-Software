@@ -18,6 +18,9 @@ import { HoursProgress } from '../pages/pm/HoursProgress.jsx'
 import { EconomySimulator } from '../pages/pm/EconomySimulator.jsx'
 import { Modifications } from '../pages/pm/Modifications.jsx'
 import { TechnicalSheetReports } from '../pages/pm/TechnicalSheetReports.jsx'
+import { CollaboratorDashboard } from '../pages/collaborator/CollaboratorDashboard.jsx'
+import { CollaboratorProjects } from '../pages/collaborator/CollaboratorProjects.jsx'
+import { HoursLog } from '../pages/collaborator/HoursLog.jsx'
 
 const GuestOnly = () => {
   const { isAuthenticated, user } = useAuth()
@@ -54,9 +57,9 @@ const moduleRoutes = [
     roles: [roles.projectManager],
     element: <TechnicalSheetReports />,
   },
-  { path: '/collaborator/dashboard', title: 'Menú Principal', roles: [roles.collaborator] },
-  { path: '/collaborator/projects', title: 'Mis Proyectos', roles: [roles.collaborator] },
-  { path: '/collaborator/hours', title: 'Registro de Horas y Avances', roles: [roles.collaborator] },
+  { path: '/collaborator/dashboard', title: 'Menú Principal', roles: [roles.collaborator], element: <CollaboratorDashboard /> },
+  { path: '/collaborator/projects', title: 'Mis Proyectos', roles: [roles.collaborator], element: <CollaboratorProjects /> },
+  { path: '/collaborator/hours', title: 'Registro de Horas y Avances', roles: [roles.collaborator], element: <HoursLog /> },
   { path: '/client/dashboard', title: 'Panel General', roles: [roles.client] },
   { path: '/client/approvals', title: 'Validaciones/Aprobaciones', roles: [roles.client] },
   { path: '/client/billing', title: 'Reportes y Facturación', roles: [roles.client] },
@@ -99,6 +102,8 @@ const AppRouter = () => (
                 ? <AdminDashboard />
                 : role === roles.projectManager
                   ? <PmDashboard />
+                  : role === roles.collaborator
+                    ? <CollaboratorDashboard />
                   : <ModulePlaceholder title={roleDashboardTitles[role]} />}
               path={roleRootPaths[role]}
             />
