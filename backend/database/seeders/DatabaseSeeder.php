@@ -13,6 +13,7 @@ class DatabaseSeeder extends Seeder
     {
         $this->call([
             RolesSeeder::class,
+            UsuariosGlobalesSeeder::class,
             PerfilesProfesionalesSeeder::class,
             DatosPruebaSeeder::class,
         ]);
