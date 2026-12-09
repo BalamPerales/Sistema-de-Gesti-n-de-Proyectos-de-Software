@@ -18,7 +18,7 @@ class AuthController extends Controller
             'password' => ['required', 'string'],
         ]);
 
-        $usuario = Usuario::with('rol')->where('email', $credenciales['email'])->first();
+        $usuario = Usuario::where('email', $credenciales['email'])->first();
 
         if (!$usuario || !Hash::check($credenciales['password'], $usuario->password)) {
             return response()->json(['message' => 'Credenciales incorrectas.'], 401);
@@ -32,9 +32,8 @@ class AuthController extends Controller
 
         if ($usuario->tieneRol('cliente')) {
             $tieneInvitacionVigente = $usuario->invitacionesCliente()
-                ->where('estado', 'activa')
-                ->where('expira_en', '>', now())
-                ->exists();
+                ->get()
+                ->contains(fn ($inv) => $inv->estaVigente());
 
             if (!$tieneInvitacionVigente) {
                 return response()->json([
@@ -45,6 +44,7 @@ class AuthController extends Controller
 
         $usuario->update(['ultimo_acceso_en' => now()]);
         $token = $usuario->createToken('spa_token')->plainTextToken;
+        $rolModelo = $usuario->rol()->first();
 
         AuditoriaService::registrar(
             accion: 'inicio_sesion',
@@ -59,15 +59,16 @@ class AuthController extends Controller
                 'nombre'     => $usuario->nombre,
                 'email'      => $usuario->email,
                 'estado'     => $usuario->estado,
-                'rol'        => $usuario->rol->clave,
-                'rol_nombre' => $usuario->rol->nombre,
+                'rol'        => $rolModelo?->clave ?? $usuario->getAttribute('rol'),
+                'rol_nombre' => $rolModelo?->nombre ?? ucfirst((string) $usuario->getAttribute('rol')),
             ],
         ]);
     }
 
     public function me(Request $request): JsonResponse
     {
-        $usuario = $request->user()->load('rol');
+        $usuario = $request->user();
+        $rolModelo = $usuario->rol()->first();
 
         return response()->json([
             'usuario' => [
@@ -75,8 +76,8 @@ class AuthController extends Controller
                 'nombre'     => $usuario->nombre,
                 'email'      => $usuario->email,
                 'estado'     => $usuario->estado,
-                'rol'        => $usuario->rol->clave,
-                'rol_nombre' => $usuario->rol->nombre,
+                'rol'        => $rolModelo?->clave ?? $usuario->getAttribute('rol'),
+                'rol_nombre' => $rolModelo?->nombre ?? ucfirst((string) $usuario->getAttribute('rol')),
             ],
         ]);
     }

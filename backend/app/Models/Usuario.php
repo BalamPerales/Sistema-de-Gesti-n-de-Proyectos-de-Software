@@ -49,7 +49,23 @@ class Usuario extends Authenticatable
 
     public function tieneRol(string $clave): bool
     {
-        return $this->rol?->clave === $clave;
+        $equivalencias = [
+            'admin'           => Rol::ADMINISTRADOR,
+            'administrador'   => Rol::ADMINISTRADOR,
+            'pm'              => Rol::PROJECT_MANAGER,
+            'project_manager' => Rol::PROJECT_MANAGER,
+            'colaborador'     => Rol::COLABORADOR,
+            'cliente'         => Rol::CLIENTE,
+        ];
+
+        $claveBuscada = $equivalencias[$clave] ?? $clave;
+        $relacionRol = $this->getRelationValue('rol') ?? $this->rol()->first();
+
+        if ($relacionRol instanceof Rol) {
+            return $relacionRol->clave === $claveBuscada;
+        }
+
+        return ($this->attributes['rol'] ?? null) === $claveBuscada;
     }
 
     public function perfilesProfesionales(): BelongsToMany
