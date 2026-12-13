@@ -43,20 +43,32 @@ Route::middleware('auth:sanctum')->group(function () {
 
     // 2. MÓDULO PROJECT MANAGER
     Route::middleware('rol:pm')->prefix('pm')->group(function () {
+        Route::get('/catalogos', [PmProyectoController::class, 'catalogos']);
         Route::get('/proyectos', [PmProyectoController::class, 'index']);
         Route::post('/proyectos', [PmProyectoController::class, 'store']);
         Route::get('/proyectos/{proyecto}', [PmProyectoController::class, 'show']);
         Route::put('/proyectos/{proyecto}', [PmProyectoController::class, 'update']);
-        Route::post('/proyectos/{proyecto}/miembros', [PmProyectoController::class, 'asignarMiembro']);
-        Route::post('/proyectos/{proyecto}/invitaciones-cliente', [PmProyectoController::class, 'invitarCliente']);
+        Route::post('/proyectos/{proyecto}/solicitar-cancelacion', [PmProyectoController::class, 'solicitarCancelacion']);
 
+        Route::post('/proyectos/{proyecto}/miembros', [PmProyectoController::class, 'asignarMiembro']);
+        Route::delete('/proyectos/{proyecto}/miembros/{miembro}', [PmProyectoController::class, 'removerMiembro']);
+        Route::post('/proyectos/{proyecto}/invitaciones-cliente', [PmProyectoController::class, 'invitarCliente']);
+        Route::patch('/invitaciones-cliente/{invitacion}/revocar', [PmProyectoController::class, 'revocarInvitacionCliente']);
+
+        Route::get('/proyectos/{proyecto}/entregables', [PmEntregableController::class, 'index']);
         Route::post('/proyectos/{proyecto}/entregables', [PmEntregableController::class, 'store']);
+        Route::put('/entregables/{entregable}', [PmEntregableController::class, 'update']);
+        Route::delete('/entregables/{entregable}', [PmEntregableController::class, 'destroy']);
         Route::patch('/entregables/{entregable}/validar', [PmEntregableController::class, 'validarEntrega']);
+        Route::get('/proyectos/{proyecto}/registros-horas', [PmEntregableController::class, 'registrosHoras']);
         Route::patch('/registros-horas/{registroHoras}/revisar', [PmEntregableController::class, 'revisarHoras']);
 
+        Route::get('/proyectos/{proyecto}/presupuestos', [PmPresupuestoController::class, 'index']);
         Route::post('/proyectos/{proyecto}/presupuestos', [PmPresupuestoController::class, 'store']);
         Route::patch('/presupuestos/{presupuesto}/autorizar', [PmPresupuestoController::class, 'autorizar']);
+        Route::post('/proyectos/{proyecto}/gastos', [PmPresupuestoController::class, 'registrarGasto']);
 
+        Route::get('/proyectos/{proyecto}/modificaciones', [PmModificacionController::class, 'index']);
         Route::post('/proyectos/{proyecto}/modificaciones', [PmModificacionController::class, 'store']);
     });
 
@@ -66,12 +78,14 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::get('/entregables', [ColaboradorController::class, 'misEntregables']);
         Route::patch('/entregables/{entregable}/avance', [ColaboradorController::class, 'reportarAvance']);
         Route::post('/entregables/{entregable}/horas', [ColaboradorController::class, 'registrarHoras']);
+        Route::get('/horas', [ColaboradorController::class, 'misHoras']);
     });
 
     // 4. PORTAL DEL CLIENTE EXTERNO
     Route::middleware('rol:cliente')->prefix('cliente')->group(function () {
         Route::get('/proyectos', [ClientePortalController::class, 'proyectosAutorizados']);
         Route::get('/proyectos/{proyecto}', [ClientePortalController::class, 'verProyecto']);
+        Route::get('/proyectos/{proyecto}/historial-revisiones', [ClientePortalController::class, 'historialRevisiones']);
         Route::patch('/entregables/{entregable}/dictaminar', [ClientePortalController::class, 'dictaminarEntregable']);
         Route::patch('/modificaciones/{solicitud}/dictaminar', [ClientePortalController::class, 'dictaminarModificacion']);
     });

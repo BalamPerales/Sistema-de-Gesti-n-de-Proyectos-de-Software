@@ -11,6 +11,18 @@ use Illuminate\Http\Request;
 
 class PmModificacionController extends Controller
 {
+    public function index(Request $request, Proyecto $proyecto): JsonResponse
+    {
+        abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
+
+        $solicitudes = $proyecto->solicitudesModificacion()
+            ->with(['solicitante:id,nombre', 'responsable:id,nombre'])
+            ->latest()
+            ->get();
+
+        return response()->json(['solicitudes' => $solicitudes]);
+    }
+
     public function store(Request $request, Proyecto $proyecto): JsonResponse
     {
         abort_if($proyecto->project_manager_id !== $request->user()->id, 403);

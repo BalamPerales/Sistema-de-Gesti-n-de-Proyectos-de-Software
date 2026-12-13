@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Api\Pm;
 
 use App\Http\Controllers\Controller;
+use App\Models\GastoEjecutado;
 use App\Models\Presupuesto;
 use App\Models\Proyecto;
 use App\Services\AuditoriaService;
@@ -12,35 +13,51 @@ use Illuminate\Support\Facades\DB;
 
 class PmPresupuestoController extends Controller
 {
+    public function index(Request $request, Proyecto $proyecto): JsonResponse
+    {
+        abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
+
+        $presupuestos = $proyecto->presupuestos()
+            ->with(['partidasManoObra.perfilProfesional:id,codigo,nombre', 'partidasCosto', 'condicionesPago'])
+            ->orderByDesc('numero_version')
+            ->get();
+
+        $totalGastado = $proyecto->gastosEjecutados()->sum('importe_convertido');
+
+        return response()->json([
+            'presupuestos'  => $presupuestos,
+            'total_gastado' => round((float) $totalGastado, 2),
+        ]);
+    }
+
     public function store(Request $request, Proyecto $proyecto): JsonResponse
     {
         abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
 
         $datos = $request->validate([
-            'moneda'                     => ['required', 'string', 'size:3'],
-            'porcentaje_contingencias'   => ['required', 'numeric', 'min:0', 'max:100'],
-            'modo_precio'                => ['required', 'in:margen_venta,recargo_costo'],
-            'porcentaje_margen'          => ['required', 'numeric', 'min:0', 'max:99.99'],
-            'tratamiento_fiscal'         => ['required', 'string', 'max:100'],
-            'porcentaje_impuestos'       => ['required', 'numeric', 'min:0', 'max:100'],
-            'supuestos'                  => ['nullable', 'string'],
+            'moneda'                           => ['required', 'string', 'size:3'],
+            'porcentaje_contingencias'         => ['required', 'numeric', 'min:0', 'max:100'],
+            'modo_precio'                      => ['required', 'in:margen_venta,recargo_costo'],
+            'porcentaje_margen'                => ['required', 'numeric', 'min:0', 'max:99.99'],
+            'tratamiento_fiscal'               => ['required', 'string', 'max:100'],
+            'porcentaje_impuestos'             => ['required', 'numeric', 'min:0', 'max:100'],
+            'supuestos'                        => ['nullable', 'string'],
             'solicitud_modificacion_origen_id' => ['nullable', 'exists:solicitudes_modificacion,id'],
-            'partidas_mano_obra'         => ['required', 'array', 'min:1'],
+            'partidas_mano_obra'               => ['required', 'array', 'min:1'],
             'partidas_mano_obra.*.perfil_profesional_id' => ['required', 'exists:perfiles_profesionales,id'],
             'partidas_mano_obra.*.tarifa_referencia_id'  => ['nullable', 'exists:tarifas_referencia_perfil,id'],
             'partidas_mano_obra.*.horas_estimadas'       => ['required', 'numeric', 'min:0'],
             'partidas_mano_obra.*.tarifa_hora_aplicada'  => ['required', 'numeric', 'min:0'],
             'partidas_mano_obra.*.moneda_original'       => ['required', 'string', 'size:3'],
             'partidas_mano_obra.*.tipo_cambio'           => ['required', 'numeric', 'min:0.000001'],
-            'partidas_costo'             => ['nullable', 'array'],
-            'condiciones_pago'           => ['nullable', 'array'],
+            'partidas_costo'                   => ['nullable', 'array'],
+            'condiciones_pago'                 => ['nullable', 'array'],
         ]);
 
         return DB::transaction(function () use ($request, $proyecto, $datos) {
             $ultimaVersion = $proyecto->presupuestos()->max('numero_version') ?? 0;
             $nuevaVersion = $ultimaVersion + 1;
 
-            // 1. Calcular Mano de Obra en servidor
             $totalManoObra = 0;
             $filasManoObra = [];
 
@@ -50,7 +67,6 @@ class PmPresupuestoController extends Controller
                 $filasManoObra[] = [...$item, 'total_convertido' => $totalConvertido];
             }
 
-            // 2. Calcular Costos Directos, Indirectos y Cargos Adicionales
             $totalDirectos = $totalManoObra;
             $totalIndirectos = 0;
             $totalCargosAdicionales = 0;
@@ -86,7 +102,6 @@ class PmPresupuestoController extends Controller
                 ];
             }
 
-            // 3. Totales, Contingencia, Margen e Impuestos
             $costoBase = round($totalDirectos + $totalIndirectos + $totalCargosAdicionales, 2);
             $montoContingencias = round($costoBase * ($datos['porcentaje_contingencias'] / 100), 2);
             $costoTotalEstimado = round($costoBase + $montoContingencias, 2);
@@ -103,29 +118,29 @@ class PmPresupuestoController extends Controller
             $precioTotal = round($subtotal + $montoImpuestos, 2);
 
             $presupuesto = Presupuesto::create([
-                'proyecto_id'               => $proyecto->id,
-                'numero_version'            => $nuevaVersion,
-                'es_original'               => $nuevaVersion === 1,
-                'es_vigente'                => false, // Se vuelve vigente al autorizarse
-                'estado'                    => 'borrador',
-                'moneda'                    => strtoupper($datos['moneda']),
-                'total_mano_obra'           => $totalManoObra,
-                'total_costos_directos'     => $totalDirectos,
-                'total_costos_indirectos'   => $totalIndirectos,
-                'total_cargos_adicionales'  => $totalCargosAdicionales,
-                'monto_contingencias'       => $montoContingencias,
-                'costo_total_estimado'      => $costoTotalEstimado,
-                'modo_precio'               => $datos['modo_precio'],
-                'porcentaje_margen'         => $datos['porcentaje_margen'],
-                'monto_margen'              => $montoMargen,
-                'subtotal_antes_impuestos'  => $subtotal,
-                'tratamiento_fiscal'        => $datos['tratamiento_fiscal'],
-                'porcentaje_impuestos'      => $datos['porcentaje_impuestos'],
-                'monto_impuestos'           => $montoImpuestos,
-                'precio_total_propuesta'    => $precioTotal,
-                'supuestos'                 => $datos['supuestos'] ?? null,
+                'proyecto_id'                      => $proyecto->id,
+                'numero_version'                   => $nuevaVersion,
+                'es_original'                      => $nuevaVersion === 1,
+                'es_vigente'                       => false,
+                'estado'                           => 'borrador',
+                'moneda'                           => strtoupper($datos['moneda']),
+                'total_mano_obra'                  => $totalManoObra,
+                'total_costos_directos'            => $totalDirectos,
+                'total_costos_indirectos'          => $totalIndirectos,
+                'total_cargos_adicionales'         => $totalCargosAdicionales,
+                'monto_contingencias'              => $montoContingencias,
+                'costo_total_estimado'             => $costoTotalEstimado,
+                'modo_precio'                      => $datos['modo_precio'],
+                'porcentaje_margen'                => $datos['porcentaje_margen'],
+                'monto_margen'                     => $montoMargen,
+                'subtotal_antes_impuestos'         => $subtotal,
+                'tratamiento_fiscal'               => $datos['tratamiento_fiscal'],
+                'porcentaje_impuestos'             => $datos['porcentaje_impuestos'],
+                'monto_impuestos'                  => $montoImpuestos,
+                'precio_total_propuesta'           => $precioTotal,
+                'supuestos'                        => $datos['supuestos'] ?? null,
                 'solicitud_modificacion_origen_id' => $datos['solicitud_modificacion_origen_id'] ?? null,
-                'creado_por'                => $request->user()->id,
+                'creado_por'                       => $request->user()->id,
             ]);
 
             $presupuesto->partidasManoObra()->createMany($filasManoObra);
@@ -170,5 +185,36 @@ class PmPresupuestoController extends Controller
         });
 
         return response()->json(['message' => 'Presupuesto autorizado como vigente.', 'presupuesto' => $presupuesto->fresh()]);
+    }
+
+    public function registrarGasto(Request $request, Proyecto $proyecto): JsonResponse
+    {
+        abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
+
+        $datos = $request->validate([
+            'partida_costo_presupuesto_id' => ['nullable', 'exists:partidas_costo_presupuesto,id'],
+            'concepto'                     => ['required', 'string', 'max:200'],
+            'categoria'                    => ['required', 'string', 'max:100'],
+            'etapa'                        => ['nullable', 'in:comprometido,devengado,pagado'],
+            'proveedor'                    => ['nullable', 'string', 'max:150'],
+            'fecha_gasto'                  => ['required', 'date'],
+            'importe_original'             => ['required', 'numeric', 'min:0.01'],
+            'moneda_original'              => ['required', 'string', 'size:3'],
+            'tipo_cambio'                  => ['required', 'numeric', 'min:0.000001'],
+            'notas'                        => ['nullable', 'string'],
+        ]);
+
+        $importeConvertido = round($datos['importe_original'] * $datos['tipo_cambio'], 2);
+
+        $gasto = GastoEjecutado::create([
+            ...$datos,
+            'proyecto_id'        => $proyecto->id,
+            'etapa'              => $datos['etapa'] ?? 'pagado',
+            'moneda_original'    => strtoupper($datos['moneda_original']),
+            'importe_convertido' => $importeConvertido,
+            'registrado_por'     => $request->user()->id,
+        ]);
+
+        return response()->json(['message' => 'Gasto ejecutado registrado.', 'gasto' => $gasto], 201);
     }
 }

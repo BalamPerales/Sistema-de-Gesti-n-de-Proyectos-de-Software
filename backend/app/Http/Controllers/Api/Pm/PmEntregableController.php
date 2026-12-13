@@ -13,6 +13,21 @@ use Illuminate\Http\Request;
 
 class PmEntregableController extends Controller
 {
+    public function index(Request $request, Proyecto $proyecto): JsonResponse
+    {
+        abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
+
+        $entregables = $proyecto->entregables()
+            ->with(['responsable:id,nombre,email', 'perfilProfesional:id,clave,nombre', 'revisiones'])
+            ->orderBy('id')
+            ->get();
+
+        return response()->json([
+            'avance_general' => $proyecto->avanceGeneralValidado(),
+            'entregables'    => $entregables,
+        ]);
+    }
+
     public function store(Request $request, Proyecto $proyecto): JsonResponse
     {
         abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
@@ -32,7 +47,6 @@ class PmEntregableController extends Controller
             'requiere_aprobacion_cliente' => ['boolean'],
         ]);
 
-        // Regla de negocio: los pesos raíz no deben exceder 100%
         if (empty($datos['entregable_padre_id'])) {
             $pesoActual = $proyecto->entregables()
                 ->whereNull('entregable_padre_id')
@@ -56,6 +70,53 @@ class PmEntregableController extends Controller
         ]);
 
         return response()->json(['message' => 'Entregable planificado.', 'entregable' => $entregable], 201);
+    }
+
+    public function update(Request $request, Entregable $entregable): JsonResponse
+    {
+        abort_if($entregable->proyecto->project_manager_id !== $request->user()->id, 403);
+        abort_if($entregable->estado === 'aprobado', 422, 'No puedes editar un entregable ya aprobado.');
+
+        $datos = $request->validate([
+            'titulo'                      => ['sometimes', 'string', 'max:200'],
+            'descripcion'                 => ['nullable', 'string'],
+            'criterios_aceptacion'        => ['nullable', 'string'],
+            'responsable_id'              => ['sometimes', 'exists:usuarios,id'],
+            'perfil_profesional_id'       => ['nullable', 'exists:perfiles_profesionales,id'],
+            'peso_porcentaje'             => ['sometimes', 'numeric', 'min:0', 'max:100'],
+            'horas_estimadas'             => ['sometimes', 'numeric', 'min:0'],
+            'fecha_inicio_programada'     => ['nullable', 'date'],
+            'fecha_fin_programada'        => ['nullable', 'date'],
+            'requiere_aprobacion_cliente' => ['sometimes', 'boolean'],
+        ]);
+
+        if (isset($datos['peso_porcentaje']) && empty($entregable->entregable_padre_id)) {
+            $pesoOtros = $entregable->proyecto->entregables()
+                ->whereNull('entregable_padre_id')
+                ->where('id', '!=', $entregable->id)
+                ->where('estado', '!=', 'cancelado')
+                ->sum('peso_porcentaje');
+
+            if (($pesoOtros + $datos['peso_porcentaje']) > 100) {
+                return response()->json([
+                    'message' => "La suma de pesos excedería el 100% (otros: {$pesoOtros}%).",
+                ], 422);
+            }
+        }
+
+        $entregable->update($datos);
+
+        return response()->json(['message' => 'Entregable actualizado.', 'entregable' => $entregable->fresh()]);
+    }
+
+    public function destroy(Request $request, Entregable $entregable): JsonResponse
+    {
+        abort_if($entregable->proyecto->project_manager_id !== $request->user()->id, 403);
+        abort_if($entregable->estado === 'aprobado', 422, 'No se puede eliminar un entregable aprobado.');
+
+        $entregable->delete();
+
+        return response()->json(['message' => 'Entregable eliminado.']);
     }
 
     public function validarEntrega(Request $request, Entregable $entregable): JsonResponse
@@ -100,6 +161,18 @@ class PmEntregableController extends Controller
             'entregable'     => $entregable->fresh(),
             'avance_general' => $entregable->proyecto->avanceGeneralValidado(),
         ]);
+    }
+
+    public function registrosHoras(Request $request, Proyecto $proyecto): JsonResponse
+    {
+        abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
+
+        $registros = $proyecto->registrosHoras()
+            ->with(['usuario:id,nombre,email', 'entregable:id,titulo'])
+            ->latest('fecha_trabajo')
+            ->paginate(20);
+
+        return response()->json($registros);
     }
 
     public function revisarHoras(Request $request, RegistroHoras $registroHoras): JsonResponse
