@@ -18,7 +18,7 @@ class PmEntregableController extends Controller
         abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
 
         $entregables = $proyecto->entregables()
-            ->with(['responsable:id,nombre,email', 'perfilProfesional:id,clave,nombre', 'revisiones'])
+            ->with(['responsable:id,nombre,email', 'perfilProfesional:id,codigo,nombre', 'revisiones'])
             ->orderBy('id')
             ->get();
 
