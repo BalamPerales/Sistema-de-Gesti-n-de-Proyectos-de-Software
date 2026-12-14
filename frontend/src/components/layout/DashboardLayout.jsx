@@ -1,10 +1,10 @@
 import { useCallback, useEffect, useState } from 'react'
 import { NavLink, Outlet, useNavigate } from 'react-router-dom'
-import { httpClient } from '../../api/httpClient.js'
-import { useAuth } from '../../hooks/useAuth.js'
-import { useCurrency } from '../../hooks/useCurrency.js'
-import { getRoleHomePath, roleLabels, roles } from '../../constants/roles.js'
-import { toApiCollection } from '../../utils/apiResponse.js'
+import { httpClient } from '../../api/httpClient.jsx'
+import { useAuth } from '../../hooks/useAuth.jsx'
+import { useCurrency } from '../../hooks/useCurrency.jsx'
+import { getRoleHomePath, roleLabels, roles } from '../../constants/roles.jsx'
+import { toApiCollection } from '../../utils/apiResponse.jsx'
 import { Icon } from '../shared/Icon.jsx'
 import '../../styles/global.css'
 import '../../styles/layout.css'
@@ -38,6 +38,13 @@ const navigationByRole = {
   ],
 }
 
+const normalizeProject = (project) => ({
+  ...project,
+  id: project.id,
+  name: project.name ?? project.nombre ?? `Proyecto #${project.id}`,
+  status: project.status ?? project.estado ?? 'En Curso',
+})
+
 const DashboardLayout = () => {
   const { user, logout } = useAuth()
   const { currency, currencies, currencyNames, setCurrency } = useCurrency()
@@ -53,19 +60,19 @@ const DashboardLayout = () => {
   const navigation = navigationByRole[role] ?? []
   const hasProjectContext = [roles.projectManager, roles.collaborator, roles.client].includes(role)
   const isProjectBackedRole = [roles.projectManager, roles.collaborator, roles.client].includes(role)
-  const selectedProject = accessibleProjects.find((project) => project.id === activeProjectId)
+  const selectedProject = accessibleProjects.find((project) => String(project.id) === String(activeProjectId))
 
   const getAccessibleProjects = useCallback(async () => {
     if (role === roles.projectManager) {
-      return toApiCollection(await httpClient.get('/pm/projects'))
+      return toApiCollection(await httpClient.get('/pm/proyectos')).map(normalizeProject)
     }
     if (role === roles.collaborator) {
       const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-      return toApiCollection(await httpClient.get(`/collaborator/projects?userId=${userId}`))
+      return toApiCollection(await httpClient.get(`/colaborador/proyectos?userId=${userId}`)).map(normalizeProject)
     }
     if (role === roles.client) {
       const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-      return toApiCollection(await httpClient.get(`/client/projects?userId=${userId}`))
+      return toApiCollection(await httpClient.get(`/cliente/proyectos?userId=${userId}`)).map(normalizeProject)
     }
     return []
   }, [role, user?.email, user?.id])
@@ -77,11 +84,11 @@ const DashboardLayout = () => {
       setProjectLoadError('')
       setAccessibleProjects(projectList)
       const storedId = window.sessionStorage.getItem('sgp-active-project-id')
-      const selectedId = projectList.some((project) => project.id === storedId)
+      const selectedId = projectList.some((project) => String(project.id) === String(storedId))
         ? storedId
         : projectList[0]?.id ?? ''
-      setActiveProjectId(selectedId)
-      if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', selectedId)
+      setActiveProjectId(String(selectedId))
+      if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', String(selectedId))
       else window.sessionStorage.removeItem('sgp-active-project-id')
     } catch (requestError) {
       setProjectLoadError(requestError.message || 'No se pudieron cargar los proyectos.')
@@ -100,11 +107,11 @@ const DashboardLayout = () => {
         setProjectLoadError('')
         setAccessibleProjects(projectList)
         const storedId = window.sessionStorage.getItem('sgp-active-project-id')
-        const selectedId = projectList.some((project) => project.id === storedId)
+        const selectedId = projectList.some((project) => String(project.id) === String(storedId))
           ? storedId
           : projectList[0]?.id ?? ''
-        setActiveProjectId(selectedId)
-        if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', selectedId)
+        setActiveProjectId(String(selectedId))
+        if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', String(selectedId))
         else window.sessionStorage.removeItem('sgp-active-project-id')
       } catch (requestError) {
         if (isMounted) setProjectLoadError(requestError.message || 'No se pudieron cargar los proyectos.')
@@ -125,8 +132,10 @@ const DashboardLayout = () => {
 
   const selectActiveProject = (projectId) => {
     if (!isProjectBackedRole) return
-    setActiveProjectId(projectId)
-    window.sessionStorage.setItem('sgp-active-project-id', projectId)
+    const nextId = String(projectId)
+    setActiveProjectId(nextId)
+    if (nextId) window.sessionStorage.setItem('sgp-active-project-id', nextId)
+    else window.sessionStorage.removeItem('sgp-active-project-id')
   }
 
   const handleProjectChange = (event) => {

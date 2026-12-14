@@ -1,13 +1,13 @@
 import { useEffect, useMemo, useState } from 'react'
 import Swal from 'sweetalert2'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { useAuth } from '../../hooks/useAuth.js'
-import { useForm } from '../../hooks/useForm.js'
-import { roleLabels, roles } from '../../constants/roles.js'
-import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
-import { formatDateTime } from '../../utils/formatters.js'
+import { useAuth } from '../../hooks/useAuth.jsx'
+import { useForm } from '../../hooks/useForm.jsx'
+import { roleLabels, roles } from '../../constants/roles.jsx'
+import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { formatDateTime } from '../../utils/formatters.jsx'
 
 const emptyUserForm = {
   name: '',

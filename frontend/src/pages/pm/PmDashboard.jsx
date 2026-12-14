@@ -1,10 +1,10 @@
 import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { ProjectKpiCard } from '../../components/pm/ProjectKpiCard.jsx'
-import { unwrapApiResponse } from '../../utils/apiResponse.js'
-import { formatNumber } from '../../utils/formatters.js'
-import { useCurrency } from '../../hooks/useCurrency.js'
+import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { formatNumber } from '../../utils/formatters.jsx'
+import { useCurrency } from '../../hooks/useCurrency.jsx'
 import '../../styles/pm.css'
 
 const emptySummary = {
@@ -33,10 +33,43 @@ const PmDashboard = () => {
       setIsLoading(true)
       setError('')
       try {
-        const result = unwrapApiResponse(await httpClient.get(
-          `/pm/dashboard?projectId=${encodeURIComponent(activeProjectId)}`,
-        ))
-        if (isMounted) setSummary({ ...emptySummary, ...result })
+        const payload = unwrapApiResponse(
+          await httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
+        )
+        const proyecto = payload?.proyecto ?? payload ?? {}
+        const entregables = Array.isArray(proyecto.entregables) ? proyecto.entregables : []
+        const miembros = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
+        const presupuestos = Array.isArray(proyecto.presupuestos) ? proyecto.presupuestos : []
+        const presupuestoVigente = presupuestos.find((p) => p.estado === 'aprobado') ?? presupuestos[0] ?? {}
+
+        const hoursEstimated = entregables.reduce(
+          (acc, item) => acc + (Number(item.horas_estimadas ?? item.horasEstimadas) || 0),
+          0,
+        )
+        const hoursConsumed = entregables.reduce(
+          (acc, item) => acc + (Number(item.horas_aprobadas ?? item.horas_consumidas) || 0),
+          0,
+        )
+        const hoursPending = entregables.reduce(
+          (acc, item) => acc + (Number(item.horas_pendientes) || 0),
+          0,
+        )
+        const deliverablesPending = entregables.filter(
+          (item) => !['aprobado', 'completado', 'validado'].includes(String(item.estado ?? '').toLowerCase()),
+        ).length
+
+        const mappedSummary = {
+          progress: Number(payload?.avance_general ?? proyecto.avance_general_validado ?? 0) || 0,
+          hoursConsumed,
+          hoursEstimated,
+          budgetExercised: Number(payload?.total_gastado ?? proyecto.total_gastado ?? 0) || 0,
+          budget: Number(presupuestoVigente.monto_total ?? presupuestoVigente.presupuesto_total ?? 0) || 0,
+          deliverablesPending,
+          hoursPending,
+          teamCount: miembros.length,
+        }
+
+        if (isMounted) setSummary({ ...emptySummary, ...mappedSummary })
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudo cargar el resumen del proyecto.')
       } finally {

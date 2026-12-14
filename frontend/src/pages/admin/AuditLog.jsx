@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { roleLabels, roles } from '../../constants/roles.js'
-import { toApiCollection } from '../../utils/apiResponse.js'
-import { formatDateTime } from '../../utils/formatters.js'
+import { roleLabels, roles } from '../../constants/roles.jsx'
+import { toApiCollection } from '../../utils/apiResponse.jsx'
+import { formatDateTime } from '../../utils/formatters.jsx'
 
 const AuditLog = () => {
   const [entries, setEntries] = useState([])

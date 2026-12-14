@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from 'react'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { AdminCharts } from '../../components/admin/AdminCharts.jsx'
 import { AdminKpiCard } from '../../components/admin/AdminKpiCard.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { unwrapApiResponse } from '../../utils/apiResponse.js'
-import { formatDateTime, formatNumber } from '../../utils/formatters.js'
+import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { formatDateTime, formatNumber } from '../../utils/formatters.jsx'
 import '../../styles/admin.css'
 
 const emptyDashboard = {

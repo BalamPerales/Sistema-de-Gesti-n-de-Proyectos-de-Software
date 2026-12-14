@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import Swal from 'sweetalert2'
-import { useForm } from '../../hooks/useForm.js'
+import { useForm } from '../../hooks/useForm.jsx'
 import { BaseGlassModal } from './BaseGlassModal.jsx'
 
 const decisionLabels = {

@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
-import { httpClient } from '../../api/httpClient.js'
-import { useForm } from '../../hooks/useForm.js'
-import { useCurrency } from '../../hooks/useCurrency.js'
-import { calculateProjectEconomy, extraPercentageLimits, requiresEconomyJustification } from '../../utils/pmFinance.js'
-import { unwrapApiResponse } from '../../utils/apiResponse.js'
+import { httpClient } from '../../api/httpClient.jsx'
+import { useForm } from '../../hooks/useForm.jsx'
+import { useCurrency } from '../../hooks/useCurrency.jsx'
+import { calculateProjectEconomy, extraPercentageLimits, requiresEconomyJustification } from '../../utils/pmFinance.jsx'
+import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import '../../styles/pm.css'
 
 const initialScenario = {
@@ -27,15 +27,27 @@ const complexityLabels = {
   critical: 'Crítica · +25%',
 }
 
+const complexityToMargin = {
+  low: 20,
+  medium: 25,
+  high: 30,
+  critical: 35,
+}
+
 const EconomySimulator = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const isProjectClosed = activeProject?.status === 'Cerrado'
+  const isProjectClosed = ['cerrado', 'cancelado'].includes(
+    String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
+  )
   const { currency, formatCurrency } = useCurrency()
   const { values, errors, handleChange, setFieldValue, reset, validate } = useForm(initialScenario, {
     justification: { minLength: 10 },
   })
   const [resources, setResources] = useState([])
+  const [catalogProfiles, setCatalogProfiles] = useState([])
   const [technologyCosts, setTechnologyCosts] = useState([])
+  const [latestBudget, setLatestBudget] = useState(null)
+  const [totalSpent, setTotalSpent] = useState(0)
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState('')
@@ -48,24 +60,109 @@ const EconomySimulator = () => {
       setIsLoading(true)
       setError('')
       try {
-        const result = unwrapApiResponse(await httpClient.get(
-          `/pm/economy?projectId=${encodeURIComponent(activeProjectId)}`,
-        ))
+        const [budgetsRes, projectRes, catalogsRes] = await Promise.allSettled([
+          httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}/presupuestos`),
+          httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
+          httpClient.get('/pm/catalogos'),
+        ])
         if (!isMounted) return
-        const savedScenario = result?.scenario ?? {}
-        const nextResources = Array.isArray(savedScenario.resources)
-          ? savedScenario.resources
-          : Array.isArray(result?.resources) ? result.resources : []
-        const nextCosts = Array.isArray(savedScenario.technologyCosts)
-          ? savedScenario.technologyCosts
-          : Array.isArray(result?.technologyCosts) ? result.technologyCosts : []
-        setResources(nextResources)
-        setTechnologyCosts(nextCosts)
-        reset({
-          ...initialScenario,
-          ...savedScenario,
-          recurringMonths: Number(savedScenario.recurringMonths ?? result?.recurringMonths) || 1,
-        })
+
+        if (budgetsRes.status === 'rejected') {
+          throw budgetsRes.reason
+        }
+
+        const budgetPayload = unwrapApiResponse(budgetsRes.value)
+        const budgets = Array.isArray(budgetPayload?.presupuestos) ? budgetPayload.presupuestos : []
+        const vigente = budgets.find((item) => item.es_vigente) ?? budgets[0] ?? null
+        setLatestBudget(vigente)
+        setTotalSpent(Number(budgetPayload?.total_gastado ?? 0) || 0)
+
+        let profiles = []
+        if (catalogsRes.status === 'fulfilled') {
+          const catData = unwrapApiResponse(catalogsRes.value)
+          profiles = Array.isArray(catData?.perfiles_profesionales)
+            ? catData.perfiles_profesionales
+            : Array.isArray(catData?.perfiles) ? catData.perfiles : []
+          setCatalogProfiles(profiles)
+        }
+
+        let members = []
+        if (projectRes.status === 'fulfilled') {
+          const projData = unwrapApiResponse(projectRes.value)
+          const proyecto = projData?.proyecto ?? projData ?? {}
+          members = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
+        }
+
+        const defaultProfileId = profiles[0]?.id ?? 1
+
+        if (vigente) {
+          const partidasMo = Array.isArray(vigente.partidas_mano_obra)
+            ? vigente.partidas_mano_obra
+            : Array.isArray(vigente.partidasManoObra) ? vigente.partidasManoObra : []
+
+          const nextResources = partidasMo.length
+            ? partidasMo.map((part) => ({
+              id: part.id ?? part.perfil_profesional_id,
+              profileId: part.perfil_profesional_id ?? defaultProfileId,
+              profile: part.perfil_profesional?.nombre ?? part.perfilProfesional?.nombre ?? 'Perfil técnico',
+              name: part.perfil_profesional?.codigo ?? part.perfilProfesional?.codigo ?? 'Partida MO',
+              hours: Number(part.horas_estimadas ?? 0) || 0,
+              commercialRateMxn: Number(part.tarifa_hora_aplicada ?? 0) || 0,
+              internalRateMxn: Number(part.tarifa_hora_aplicada ?? 0) || 0,
+              currency: part.moneda_original ?? vigente.moneda ?? 'MXN',
+              exchangeRate: Number(part.tipo_cambio ?? 1) || 1,
+            }))
+            : members.map((member) => ({
+              id: member.id,
+              profileId: member.perfil_profesional_id ?? defaultProfileId,
+              profile: member.perfil_profesional?.nombre ?? member.rol_en_proyecto ?? 'Integrante',
+              name: member.usuario?.nombre ?? member.usuario?.name ?? 'Sin nombre',
+              hours: Number(member.horas_asignadas ?? 0) || 0,
+              commercialRateMxn: Number(member.tarifa_hora ?? 0) || 0,
+              internalRateMxn: Number(member.tarifa_hora ?? 0) || 0,
+              currency: 'MXN',
+              exchangeRate: 1,
+            }))
+
+          const partidasCosto = Array.isArray(vigente.partidas_costo)
+            ? vigente.partidas_costo
+            : Array.isArray(vigente.partidasCosto) ? vigente.partidasCosto : []
+
+          const nextCosts = partidasCosto.map((cost) => ({
+            id: cost.id ?? `cost-${Math.random()}`,
+            name: cost.concepto ?? cost.nombre ?? '',
+            amountMxn: Number(cost.precio_unitario ?? cost.importe_original ?? cost.total_convertido ?? 0) || 0,
+            frequency: cost.frecuencia === 'mensual' ? 'monthly' : 'one_time',
+            months: Number(cost.meses ?? 1) || 1,
+            category: cost.categoria ?? 'directo',
+          }))
+
+          const contPct = Number(vigente.porcentaje_contingencias ?? 0) || 0
+          setResources(nextResources)
+          setTechnologyCosts(nextCosts)
+          reset({
+            ...initialScenario,
+            complexity: 'low',
+            contingencyEnabled: contPct > 0,
+            contingencyPercent: contPct > 0 ? contPct : 10,
+            justification: vigente.supuestos ?? '',
+          })
+        } else {
+          const nextResources = members.map((member) => ({
+            id: member.id,
+            profileId: member.perfil_profesional_id ?? defaultProfileId,
+            profile: member.perfil_profesional?.nombre ?? member.rol_en_proyecto ?? 'Integrante',
+            name: member.usuario?.nombre ?? member.usuario?.name ?? 'Sin nombre',
+            hours: Number(member.horas_asignadas ?? 0) || 0,
+            commercialRateMxn: Number(member.tarifa_hora ?? 0) || 0,
+            internalRateMxn: Number(member.tarifa_hora ?? 0) || 0,
+            currency: 'MXN',
+            exchangeRate: 1,
+          }))
+          setResources(nextResources)
+          setTechnologyCosts([])
+          reset(initialScenario)
+        }
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudo cargar el simulador económico.')
       } finally {
@@ -118,6 +215,7 @@ const EconomySimulator = () => {
         amountMxn: '',
         frequency: 'one_time',
         months: Number(values.recurringMonths) || 1,
+        category: 'directo',
       },
     ])
   }
@@ -197,28 +295,66 @@ const EconomySimulator = () => {
       return
     }
     if (!activeProjectId || !(await validateScenario())) return
+
+    const fallbackProfileId = catalogProfiles[0]?.id ?? 1
+    const laborRows = resources.length
+      ? resources.map((resource) => ({
+        perfil_profesional_id: resource.profileId || fallbackProfileId,
+        horas_estimadas: Number(resource.hours) || 0,
+        tarifa_hora_aplicada: Number(resource.commercialRateMxn) || 0,
+        moneda_original: resource.currency || 'MXN',
+        tipo_cambio: Number(resource.exchangeRate) || 1,
+      }))
+      : [{
+        perfil_profesional_id: fallbackProfileId,
+        horas_estimadas: 1,
+        tarifa_hora_aplicada: 0,
+        moneda_original: 'MXN',
+        tipo_cambio: 1,
+      }]
+
+    const costRows = technologyCosts.map((cost) => {
+      const qty = cost.frequency === 'monthly'
+        ? (Number(cost.months ?? values.recurringMonths) || 1)
+        : 1
+      return {
+        concepto: String(cost.name).trim(),
+        categoria: cost.category || 'directo',
+        tipo_calculo: 'fijo',
+        cantidad: qty,
+        precio_unitario: Number(cost.amountMxn) || 0,
+        moneda_original: 'MXN',
+        tipo_cambio: 1,
+      }
+    })
+
+    const contingencyPct = values.contingencyEnabled ? (Number(values.contingencyPercent) || 0) : 0
+    const marginPct = complexityToMargin[values.complexity] ?? 20
+
     setIsSaving(true)
     setError('')
     try {
-      await httpClient.post('/pm/economy/scenarios', {
-        projectId: activeProjectId,
-        scenario: {
-          ...values,
-          recurringMonths: Number(values.recurringMonths) || 1,
-          resources: resources.map((resource) => ({ ...resource, hours: Number(resource.hours) || 0 })),
-          technologyCosts: technologyCosts.map((cost) => ({
-            ...cost,
-            amountMxn: Number(cost.amountMxn) || 0,
-            months: Number(cost.months ?? values.recurringMonths) || 1,
-          })),
-          calculation,
+      const saved = unwrapApiResponse(await httpClient.post(
+        `/pm/proyectos/${encodeURIComponent(activeProjectId)}/presupuestos`,
+        {
+          moneda: 'MXN',
+          porcentaje_contingencias: contingencyPct,
+          modo_precio: 'margen_venta',
+          porcentaje_margen: marginPct,
+          tratamiento_fiscal: 'IVA 16%',
+          porcentaje_impuestos: 16,
+          supuestos: values.justification.trim() || null,
+          partidas_mano_obra: laborRows,
+          partidas_costo: costRows,
         },
-        justification: values.justification.trim(),
-      })
+      ))
+      if (saved?.presupuesto) {
+        setLatestBudget(saved.presupuesto)
+      }
       await Swal.fire({
         icon: 'success',
         title: 'Simulación guardada',
-        text: 'El escenario quedó asociado al proyecto activo.',
+        text: saved?.message || 'El escenario quedó guardado como nueva versión de presupuesto.',
         timer: 1700,
         showConfirmButton: false,
       })
@@ -245,7 +381,11 @@ const EconomySimulator = () => {
           <h1>Economía y Simulador</h1>
           <p>Estima costos, impuestos, anticipo y rentabilidad de {activeProject?.name ?? 'tu proyecto'}.</p>
         </div>
-        <span className="pm-count-chip"><i className="fa-solid fa-coins" /> Valores base MXN · Vista {currency}</span>
+        <span className="pm-count-chip">
+          <i className="fa-solid fa-coins" /> Valores base MXN · Vista {currency}
+          {latestBudget?.numero_version ? ` · Presupuesto v${latestBudget.numero_version}` : ''}
+          {totalSpent > 0 ? ` · Gastado: ${formatCurrency(totalSpent, 'MXN')}` : ''}
+        </span>
       </header>
 
       {isProjectClosed && (

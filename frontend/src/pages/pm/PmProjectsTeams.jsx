@@ -1,45 +1,87 @@
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { CrearEditarElementoModal } from '../../components/modals/CrearEditarElementoModal.jsx'
-import { useCurrency } from '../../hooks/useCurrency.js'
-import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
-import { formatNumber } from '../../utils/formatters.js'
+import { useCurrency } from '../../hooks/useCurrency.jsx'
+import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { formatNumber } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
+
+const normalizeMember = (member) => {
+  const userName = member.name ?? member.usuario?.nombre ?? member.usuario?.name ?? 'Integrante'
+  const profileName = member.profile
+    ?? member.perfil_profesional?.nombre
+    ?? member.perfilProfesional?.nombre
+    ?? member.perfil_profesional?.codigo
+    ?? member.perfilProfesional?.codigo
+    ?? 'Perfil asignado'
+
+  return {
+    ...member,
+    id: member.id,
+    name: userName,
+    profile: profileName,
+    estimatedHours: Number(member.estimatedHours ?? member.horas_estimadas) || 0,
+    commercialRateMxn: Number(member.commercialRateMxn ?? member.tarifa_comercial_mxn ?? member.tarifa_hora) || 0,
+    internalRateMxn: Number(member.internalRateMxn ?? member.costo_interno_mxn ?? member.costo_hora) || 0,
+  }
+}
 
 const PmProjectsTeams = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const isProjectClosed = activeProject?.status === 'Cerrado'
+  const isProjectClosed = ['cerrado', 'cancelado'].includes(
+    String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
+  )
   const { formatCurrency } = useCurrency()
   const [members, setMembers] = useState([])
+  const [projectDetail, setProjectDetail] = useState(null)
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isSaving, setIsSaving] = useState(false)
   const [editingMember, setEditingMember] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
   const [error, setError] = useState('')
 
+  const loadProjectTeam = useCallback(async () => {
+    if (!activeProjectId) return
+    setIsLoading(true)
+    setError('')
+    try {
+      const payload = unwrapApiResponse(
+        await httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
+      )
+      const proyecto = payload?.proyecto ?? payload ?? {}
+      const rawMembers = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
+      setProjectDetail(proyecto)
+      setMembers(rawMembers.map(normalizeMember))
+      setError('')
+    } catch (requestError) {
+      if (members.length === 0) {
+        setError(requestError.message || 'No se pudo cargar el equipo del proyecto.')
+      }
+    } finally {
+      setIsLoading(false)
+    }
+  }, [activeProjectId])
+
   useEffect(() => {
     if (!activeProjectId) return undefined
     let isMounted = true
-    const loadMembers = async () => {
-      setIsLoading(true)
-      setError('')
+
+    const run = async () => {
       try {
-        const result = await httpClient.get(`/pm/team?projectId=${encodeURIComponent(activeProjectId)}`)
-        if (isMounted) setMembers(toApiCollection(result))
-      } catch (requestError) {
-        if (isMounted) setError(requestError.message || 'No se pudo cargar el equipo del proyecto.')
-      } finally {
-        if (isMounted) setIsLoading(false)
+        await loadProjectTeam()
+      } catch {
+        if (!isMounted) return
       }
     }
-    loadMembers()
+
+    run()
     return () => {
       isMounted = false
     }
-  }, [activeProjectId])
+  }, [activeProjectId, loadProjectTeam])
 
   const openCreateModal = () => {
     setEditingMember(null)
@@ -52,33 +94,32 @@ const PmProjectsTeams = () => {
   }
 
   const handleSave = async (formValues) => {
-    const commercialRateMxn = Number(formValues.commercialRateMxn)
-    const internalRateMxn = Number(formValues.internalRateMxn)
-    if (commercialRateMxn <= 0 || internalRateMxn <= 0 || Number(formValues.estimatedHours || 0) < 0) {
-      await Swal.fire({
-        icon: 'warning',
-        title: 'Revisa las tarifas y horas',
-        text: 'Las tarifas deben ser mayores a cero y las horas no pueden ser negativas.',
-        confirmButtonText: 'Entendido',
-      })
-      return
-    }
-
     setIsSaving(true)
     try {
       const payload = {
-        ...formValues,
-        projectId: activeProjectId,
-        commercialRateMxn,
-        internalRateMxn,
-        estimatedHours: Number(formValues.estimatedHours) || 0,
+        usuario_id: formValues.usuario_id ?? formValues.userId ?? editingMember?.usuario_id,
+        perfil_profesional_id:
+          formValues.perfil_profesional_id
+          ?? formValues.profileId
+          ?? editingMember?.perfil_profesional_id
+          ?? null,
       }
-      const savedMember = unwrapApiResponse(editingMember
-        ? await httpClient.put(`/pm/team/${editingMember.id}?projectId=${encodeURIComponent(activeProjectId)}`, payload)
-        : await httpClient.post('/pm/team', payload))
-      setMembers((current) => editingMember
-        ? current.map((member) => (member.id === savedMember.id ? savedMember : member))
-        : [...current, savedMember])
+
+      if (!payload.usuario_id) {
+        await Swal.fire({
+          icon: 'warning',
+          title: 'Selecciona un integrante',
+          text: 'Indica el usuario a asignar al proyecto.',
+          confirmButtonText: 'Entendido',
+        })
+        return
+      }
+
+      await httpClient.post(
+        `/pm/proyectos/${encodeURIComponent(activeProjectId)}/miembros`,
+        payload,
+      )
+      await loadProjectTeam()
       setIsModalOpen(false)
       await Swal.fire({
         icon: 'success',
@@ -146,6 +187,17 @@ const PmProjectsTeams = () => {
     },
   ]
 
+  const managerName =
+    activeProject?.manager
+    ?? projectDetail?.project_manager?.nombre
+    ?? projectDetail?.projectManager?.nombre
+    ?? '—'
+
+  const budgetAmount =
+    activeProject?.budget
+    ?? projectDetail?.presupuesto_vigente?.monto_total
+    ?? 0
+
   return (
     <section className="pm-page">
       <header className="pm-page-header">
@@ -171,10 +223,10 @@ const PmProjectsTeams = () => {
         <div className="pm-project-overview-copy">
           <span className="pm-eyebrow">PROYECTO ACTIVO</span>
           <h2>{activeProject?.name ?? 'Selecciona un proyecto'}</h2>
-          <p>Responsable: {activeProject?.manager ?? '—'}</p>
+          <p>Responsable: {managerName}</p>
         </div>
         <div className="pm-project-overview-stats">
-          <span><strong>{formatCurrency(activeProject?.budget ?? 0, 'MXN')}</strong><small>Presupuesto asignado</small></span>
+          <span><strong>{formatCurrency(budgetAmount, 'MXN')}</strong><small>Presupuesto asignado</small></span>
           <span><strong>{members.length}</strong><small>Integrantes del equipo</small></span>
         </div>
       </section>

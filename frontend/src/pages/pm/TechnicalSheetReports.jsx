@@ -1,15 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
 import { CierreProyectoModal } from '../../components/modals/CierreProyectoModal.jsx'
-import { useAuth } from '../../hooks/useAuth.js'
-import { useCurrency } from '../../hooks/useCurrency.js'
-import { unwrapApiResponse } from '../../utils/apiResponse.js'
-import { formatDate, formatNumber } from '../../utils/formatters.js'
+import { useAuth } from '../../hooks/useAuth.jsx'
+import { useCurrency } from '../../hooks/useCurrency.jsx'
+import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { formatDate, formatNumber } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 
 const tabs = [
@@ -27,9 +27,17 @@ const reportOptions = [
 
 const reportStatusLabels = {
   approved: 'Aprobado',
+  aprobado: 'Aprobado',
+  validado: 'Aprobado',
   in_progress: 'En proceso',
+  en_proceso: 'En proceso',
   pending: 'Pendiente',
+  pendiente: 'Pendiente',
+  pendiente_cliente: 'Pendiente de cliente',
   returned: 'Devuelto',
+  devuelto: 'Devuelto',
+  requiere_correcciones: 'Requiere correcciones',
+  rechazada: 'Rechazada',
   rejected: 'Rechazada',
 }
 
@@ -46,13 +54,13 @@ const formatProjectDate = (value) => {
 const makeReportRows = (reportType, reportData, currency, formatCurrency) => {
   if (!reportData) return []
 
-  const memberById = Object.fromEntries((reportData.team ?? []).map((member) => [member.id, member]))
+  const memberById = Object.fromEntries((reportData.team ?? []).map((member) => [String(member.id), member]))
   if (reportType === 'progress') {
     return (reportData.deliverables ?? []).map((item) => ({
       id: item.id,
       date: item.dueDate,
       deliverable: item.title,
-      responsible: memberById[item.responsibleId]?.name ?? 'Sin asignar',
+      responsible: memberById[String(item.responsibleId)]?.name ?? item.responsibleName ?? 'Sin asignar',
       dueDate: formatProjectDate(item.dueDate),
       progress: `${Number(item.progress) || 0}%`,
       status: reportStatusLabels[item.status] ?? item.status,
@@ -61,9 +69,9 @@ const makeReportRows = (reportType, reportData, currency, formatCurrency) => {
 
   if (reportType === 'financial') {
     const approvedPayroll = (reportData.hours ?? [])
-      .filter((entry) => entry.status === 'approved')
+      .filter((entry) => ['approved', 'aprobado'].includes(String(entry.status).toLowerCase()))
       .reduce((total, entry) => (
-        total + (Number(entry.hours) || 0) * (Number(memberById[entry.memberId]?.internalRateMxn) || 0)
+        total + (Number(entry.hours) || 0) * (Number(memberById[String(entry.memberId)]?.internalRateMxn) || 0)
       ), 0)
     const actualTechnologyCosts = Math.max(0, (Number(reportData.budgetExercised) || 0) - approvedPayroll)
     const budget = Number(reportData.budget) || 0
@@ -98,7 +106,7 @@ const makeReportRows = (reportType, reportData, currency, formatCurrency) => {
   return (reportData.hours ?? []).map((entry) => ({
     id: entry.id,
     date: entry.date,
-    collaborator: memberById[entry.memberId]?.name ?? 'Sin asignar',
+    collaborator: memberById[String(entry.memberId)]?.name ?? entry.memberName ?? 'Sin asignar',
     task: entry.task,
     hours: `${formatNumber(entry.hours)} h`,
     progress: `${Number(entry.progress) || 0}%`,
@@ -159,10 +167,121 @@ const TechnicalSheetReports = () => {
 
   const fetchReportData = useCallback(async () => {
     if (!activeProjectId) return null
-    return unwrapApiResponse(await httpClient.get(
-        `/pm/reports?projectId=${encodeURIComponent(activeProjectId)}`,
-    ))
-  }, [activeProjectId])
+    const id = encodeURIComponent(activeProjectId)
+
+    const [projRes, delivRes, hoursRes, budRes, modRes] = await Promise.allSettled([
+      httpClient.get(`/pm/proyectos/${id}`),
+      httpClient.get(`/pm/proyectos/${id}/entregables`),
+      httpClient.get(`/pm/proyectos/${id}/registros-horas`),
+      httpClient.get(`/pm/proyectos/${id}/presupuestos`),
+      httpClient.get(`/pm/proyectos/${id}/modificaciones`),
+    ])
+
+    if (projRes.status === 'rejected') {
+      throw projRes.reason
+    }
+
+    const projPayload = unwrapApiResponse(projRes.value)
+    const rawProject = projPayload?.proyecto ?? projPayload ?? {}
+
+    const delivPayload = delivRes.status === 'fulfilled' ? unwrapApiResponse(delivRes.value) : null
+    const rawDeliverables = Array.isArray(delivPayload?.entregables)
+      ? delivPayload.entregables
+      : Array.isArray(rawProject.entregables) ? rawProject.entregables : []
+
+    const rawHours = hoursRes.status === 'fulfilled' ? toApiCollection(hoursRes.value) : []
+
+    const budPayload = budRes.status === 'fulfilled' ? unwrapApiResponse(budRes.value) : null
+    const budgets = Array.isArray(budPayload?.presupuestos) ? budPayload.presupuestos : []
+    const vigente = budgets.find((b) => b.es_vigente) ?? budgets[0] ?? null
+
+    const modPayload = modRes.status === 'fulfilled' ? unwrapApiResponse(modRes.value) : null
+    const rawMods = Array.isArray(modPayload?.solicitudes)
+      ? modPayload.solicitudes
+      : Array.isArray(rawProject.solicitudes_modificacion) ? rawProject.solicitudes_modificacion : []
+
+    const rawMembers = Array.isArray(rawProject.miembros) ? rawProject.miembros : []
+
+    const project = {
+      ...rawProject,
+      id: rawProject.id,
+      name: rawProject.nombre ?? rawProject.name ?? 'Proyecto activo',
+      status: rawProject.estado ?? rawProject.status ?? 'En Curso',
+      scope: rawProject.descripcion ?? rawProject.alcance ?? rawProject.scope ?? '',
+      client: rawProject.cliente?.nombre ?? rawProject.cliente_nombre ?? rawProject.client ?? '',
+      manager: rawProject.project_manager?.nombre ?? rawProject.manager ?? user?.name ?? '',
+      architecture: rawProject.arquitectura ?? rawProject.architecture ?? '',
+      startDate: rawProject.fecha_inicio ?? rawProject.startDate ?? '',
+      estimatedEndDate: rawProject.fecha_fin_estimada ?? rawProject.estimatedEndDate ?? '',
+      closedAt: rawProject.fecha_cierre_real ?? rawProject.closedAt ?? '',
+      stack: Array.isArray(rawProject.stack) ? rawProject.stack : [],
+      environments: Array.isArray(rawProject.environments) ? rawProject.environments : [],
+      repository: rawProject.repositorio_url ?? rawProject.repository ?? '',
+      technicalDocuments: Array.isArray(rawProject.technicalDocuments) ? rawProject.technicalDocuments : [],
+      estimatedHours: Number(rawProject.horas_estimadas ?? rawProject.estimatedHours ?? 0) || 0,
+      budget: Number(vigente?.precio_total_propuesta ?? rawProject.presupuesto_aprobado ?? rawProject.budget ?? 0) || 0,
+      closureSummary: rawProject.resumen_cierre ?? rawProject.closureSummary ?? '',
+    }
+
+    const team = rawMembers.map((member) => ({
+      ...member,
+      id: member.usuario_id ?? member.usuario?.id ?? member.id,
+      name: member.usuario?.nombre ?? member.usuario?.name ?? member.name ?? 'Sin nombre',
+      profile: member.perfil_profesional?.nombre ?? member.rol_en_proyecto ?? member.profile ?? 'Integrante',
+      estimatedHours: Number(member.horas_asignadas ?? member.estimatedHours ?? 0) || 0,
+      commercialRateMxn: Number(member.tarifa_hora ?? member.commercialRateMxn ?? 0) || 0,
+      internalRateMxn: Number(member.tarifa_hora ?? member.internalRateMxn ?? 0) || 0,
+    }))
+
+    const deliverables = rawDeliverables.map((item) => ({
+      ...item,
+      id: item.id,
+      title: item.titulo ?? item.title ?? '',
+      responsibleId: item.responsable_id ?? item.responsable?.id ?? item.responsibleId ?? '',
+      responsibleName: item.responsable?.nombre ?? item.responsable?.name ?? '',
+      dueDate: item.fecha_fin_programada ?? item.fecha_entrega ?? item.dueDate ?? '',
+      progress: Number(item.avance_validado ?? item.porcentaje_avance ?? item.progress ?? 0) || 0,
+      status: item.estado ?? item.status ?? 'pending',
+    }))
+
+    const hours = rawHours.map((entry) => ({
+      ...entry,
+      id: entry.id,
+      memberId: entry.usuario_id ?? entry.usuario?.id ?? entry.memberId ?? '',
+      memberName: entry.usuario?.nombre ?? entry.usuario?.name ?? '',
+      task: entry.entregable?.titulo ?? entry.descripcion ?? entry.task ?? '',
+      hours: Number(entry.horas ?? entry.hours ?? 0) || 0,
+      date: entry.fecha_trabajo ?? entry.date ?? '',
+      progress: Number(entry.porcentaje_avance ?? entry.progress ?? 0) || 0,
+      status: entry.estado_aprobacion ?? entry.status ?? 'pending',
+    }))
+
+    const modifications = rawMods.map((mod) => ({
+      ...mod,
+      id: mod.id,
+      requestedAt: mod.created_at ?? mod.requestedAt ?? '',
+      type: mod.tipo_cambio ?? mod.type ?? 'alcance',
+      summary: mod.titulo ?? mod.descripcion ?? mod.summary ?? '',
+      impactDays: Number(mod.impacto_dias_calendario ?? mod.impactDays ?? 0) || 0,
+      status: mod.estado ?? mod.status ?? 'pending',
+    }))
+
+    const budgetAmount = Number(vigente?.precio_total_propuesta ?? rawProject.presupuesto_aprobado ?? 0) || 0
+    const budgetExercised = Number(budPayload?.total_gastado ?? 0) || 0
+    const progress = Number(delivPayload?.avance_general ?? rawProject.avance_general ?? 0) || 0
+
+    return {
+      project,
+      team,
+      deliverables,
+      hours,
+      modifications,
+      budget: budgetAmount,
+      budgetExercised,
+      hoursEstimated: project.estimatedHours,
+      progress,
+    }
+  }, [activeProjectId, user?.name])
 
   useEffect(() => {
     let isMounted = true
@@ -192,7 +311,7 @@ const TechnicalSheetReports = () => {
   }, [activeProjectId, fetchReportData])
 
   const project = reportData?.project ?? activeProject
-  const projectName = project?.name ?? 'Proyecto activo'
+  const projectName = project?.name ?? project?.nombre ?? 'Proyecto activo'
   const team = reportData?.team ?? []
   const deliverables = reportData?.deliverables ?? []
   const projectHours = reportData?.hours ?? []
@@ -213,24 +332,28 @@ const TechnicalSheetReports = () => {
     })
   }, [dateRange, reportRows, reportSearch])
   const reportColumns = useMemo(() => getReportColumns(reportType), [reportType])
+  const isApprovedDeliverable = (status) => ['approved', 'aprobado', 'validado'].includes(String(status).toLowerCase())
+  const isApprovedHour = (status) => ['approved', 'aprobado'].includes(String(status).toLowerCase())
+  const isPendingMod = (status) => ['pending', 'pendiente_cliente', 'pendiente_pm', 'pendiente'].includes(String(status).toLowerCase())
+
   const allApprovedDeliverables = deliverables.length > 0
-    && deliverables.every((item) => item.status === 'approved')
-  const allHoursReconciled = projectHours.every((entry) => entry.status === 'approved')
+    && deliverables.every((item) => isApprovedDeliverable(item.status))
+  const allHoursReconciled = projectHours.every((entry) => isApprovedHour(entry.status))
   const budgetIsWithinLimit = Number(reportData?.budget) > 0
     && Number(reportData?.budgetExercised) <= Number(reportData?.budget)
-  const noPendingModifications = !modifications.some((item) => item.status === 'pending')
+  const noPendingModifications = !modifications.some((item) => isPendingMod(item.status))
   const fallbackReadiness = [
     {
       id: 'deliverables',
       label: 'Todos los entregables están aprobados',
       complete: allApprovedDeliverables,
-      detail: `${deliverables.filter((item) => item.status === 'approved').length} de ${deliverables.length} aprobados`,
+      detail: `${deliverables.filter((item) => isApprovedDeliverable(item.status)).length} de ${deliverables.length} aprobados`,
     },
     {
       id: 'hours',
       label: 'Las horas están conciliadas',
       complete: allHoursReconciled,
-      detail: `${projectHours.filter((entry) => entry.status !== 'approved').length} registros por validar o corregir`,
+      detail: `${projectHours.filter((entry) => !isApprovedHour(entry.status)).length} registros por validar o corregir`,
     },
     {
       id: 'budget',
@@ -242,21 +365,23 @@ const TechnicalSheetReports = () => {
       id: 'modifications',
       label: 'No hay modificaciones pendientes',
       complete: noPendingModifications,
-      detail: `${modifications.filter((item) => item.status === 'pending').length} solicitudes pendientes`,
+      detail: `${modifications.filter((item) => isPendingMod(item.status)).length} solicitudes pendientes`,
     },
   ]
   const closureReadiness = reportData?.closureReadiness ?? fallbackReadiness
   const canCloseProject = closureReadiness.length > 0
     && closureReadiness.every((item) => item.complete)
-  const isProjectClosed = project?.status === 'Cerrado'
+  const isProjectClosed = ['cerrado', 'cancelado'].includes(
+    String(project?.status ?? project?.estado ?? '').toLowerCase(),
+  )
   const approvedHours = projectHours
-    .filter((entry) => entry.status === 'approved')
+    .filter((entry) => isApprovedHour(entry.status))
     .reduce((total, entry) => total + (Number(entry.hours) || 0), 0)
   const projectProgress = Number(reportData?.progress ?? project?.progress) || 0
   const closureMetrics = [
     { label: 'Avance general', value: `${projectProgress}%` },
     { label: 'Presupuesto ejecutado', value: formatCurrency(reportData?.budgetExercised ?? 0, 'MXN') },
-    { label: 'Entregables aprobados', value: `${deliverables.filter((item) => item.status === 'approved').length} / ${deliverables.length}` },
+    { label: 'Entregables aprobados', value: `${deliverables.filter((item) => isApprovedDeliverable(item.status)).length} / ${deliverables.length}` },
     { label: 'Horas aprobadas', value: `${formatNumber(approvedHours)} h` },
   ]
 
@@ -280,25 +405,24 @@ const TechnicalSheetReports = () => {
     setActiveTab('reports')
   }
 
-  const handleCloseProject = async ({ password, closureSummary: finalSummary }) => {
+  const handleCloseProject = async ({ closureSummary: finalSummary }) => {
     if (!canCloseProject || isProjectClosed || !activeProjectId) return
 
     setIsClosing(true)
     setError('')
     setClosureSummary(finalSummary)
     try {
-      const response = unwrapApiResponse(await httpClient.post(
-        `/pm/projects/${encodeURIComponent(activeProjectId)}/close`,
+      await httpClient.put(
+        `/pm/proyectos/${encodeURIComponent(activeProjectId)}`,
         {
-          projectId: activeProjectId,
-          password,
-          closedBy: user?.name ?? 'Project Manager',
-          closureSummary: finalSummary,
+          estado: 'cerrado',
+          fecha_cierre_real: new Date().toISOString().slice(0, 10),
+          resumen_cierre: finalSummary,
         },
-      ))
-      if (response?.project) {
-        setReportData((current) => current ? { ...current, project: response.project } : current)
-      }
+      )
+      setReportData((current) => current
+        ? { ...current, project: { ...current.project, status: 'cerrado', closedAt: new Date().toISOString().slice(0, 10), closureSummary: finalSummary } }
+        : current)
 
       let refreshError = ''
       try {
@@ -410,9 +534,9 @@ const TechnicalSheetReports = () => {
                   </div>
                   <p className="pm-technical-scope">{project?.scope ?? 'No se ha registrado el alcance del proyecto.'}</p>
                   <dl className="pm-technical-details">
-                    <div><dt>Cliente</dt><dd>{project?.client ?? 'Sin asignar'}</dd></div>
-                    <div><dt>PM responsable</dt><dd>{project?.manager ?? 'Sin asignar'}</dd></div>
-                    <div><dt>Arquitectura</dt><dd>{project?.architecture ?? 'Por definir'}</dd></div>
+                    <div><dt>Cliente</dt><dd>{project?.client || 'Sin asignar'}</dd></div>
+                    <div><dt>PM responsable</dt><dd>{project?.manager || 'Sin asignar'}</dd></div>
+                    <div><dt>Arquitectura</dt><dd>{project?.architecture || 'Por definir'}</dd></div>
                     <div><dt>Inicio</dt><dd>{formatProjectDate(project?.startDate)}</dd></div>
                     <div><dt>Fin estimado</dt><dd>{formatProjectDate(project?.estimatedEndDate)}</dd></div>
                     <div className="pm-technical-detail-wide">
@@ -651,8 +775,8 @@ const TechnicalSheetReports = () => {
                   <h3>Entregables validados</h3>
                   {deliverables.map((item) => (
                     <div className="pm-closure-deliverable" key={item.id}>
-                      <span className={item.status === 'approved' ? 'pm-check-indicator pm-check-indicator--done' : 'pm-check-indicator'}>
-                        <i className={`fa-solid ${item.status === 'approved' ? 'fa-check' : 'fa-minus'}`} />
+                      <span className={isApprovedDeliverable(item.status) ? 'pm-check-indicator pm-check-indicator--done' : 'pm-check-indicator'}>
+                        <i className={`fa-solid ${isApprovedDeliverable(item.status) ? 'fa-check' : 'fa-minus'}`} />
                       </span>
                       <span>{item.title}</span>
                       <small>{reportStatusLabels[item.status] ?? item.status}</small>
@@ -670,11 +794,6 @@ const TechnicalSheetReports = () => {
                     value={closureSummary || project?.closureSummary || ''}
                   />
                 </label>
-                {user?.isDevelopmentFallback && !isProjectClosed && (
-                  <p className="pm-development-note">
-                    En la sesión demo, la contraseña se solicita y el respaldo local valida que no esté vacía. La validación real de identidad corresponde al servidor.
-                  </p>
-                )}
                 {isProjectClosed && (
                   <div className="pm-closed-notice" role="status">
                     <i className="fa-solid fa-lock" /> Proyecto cerrado el {formatProjectDate(project.closedAt)}. Las acciones de edición están bloqueadas.

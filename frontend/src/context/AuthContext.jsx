@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
-import { httpClient, setAuthToken } from '../api/httpClient.js'
-import { normalizeRole, roleLabels, roles } from '../constants/roles.js'
-import { AuthContext } from './authContext.js'
+import { httpClient, setAuthToken } from '../api/httpClient.jsx'
+import { normalizeRole, roleLabels, roles } from '../constants/roles.jsx'
+import { AuthContext } from './authContext.jsx'
 
 const readStoredSession = () => {
   const rawSession = window.sessionStorage.getItem('sgp-auth-session')

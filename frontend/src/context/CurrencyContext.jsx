@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { CurrencyContext } from './currencyContext.js'
+import { CurrencyContext } from './currencyContext.jsx'
 
 const exchangeRates = {
   MXN: 1,

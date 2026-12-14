@@ -1,26 +1,88 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
 import { CrearEditarElementoModal } from '../../components/modals/CrearEditarElementoModal.jsx'
 import { ValidarCorreccionesModal } from '../../components/modals/ValidarCorreccionesModal.jsx'
-import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
-import { formatDate } from '../../utils/formatters.js'
+import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { formatDate } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 
 const statusLabels = {
   approved: 'Aprobado',
+  aprobado: 'Aprobado',
+  validado: 'Aprobado',
+  completado: 'Completado',
   in_progress: 'En proceso',
+  en_proceso: 'En proceso',
+  en_ejecucion: 'En ejecución',
   pending: 'Pendiente',
+  pendiente: 'Pendiente',
   returned: 'Devuelto',
+  devuelto: 'Devuelto',
+  observado: 'Devuelto',
+}
+
+const normalizeMember = (member) => ({
+  ...member,
+  id: member.id,
+  userId: member.usuario_id ?? member.user_id ?? member.usuario?.id ?? member.id,
+  name: member.name ?? member.usuario?.nombre ?? member.usuario?.name ?? 'Sin nombre',
+})
+
+const normalizeDeliverable = (item) => {
+  const rawProgress = Number(
+    item.progress
+    ?? item.porcentaje_avance
+    ?? item.avance
+    ?? 0,
+  )
+  const rawEstimatedHours = Number(
+    item.estimatedHours
+    ?? item.horas_estimadas
+    ?? 0,
+  )
+  const responsibleName =
+    item.responsibleName
+    ?? item.responsable?.nombre
+    ?? item.responsable?.name
+    ?? ''
+
+  return {
+    ...item,
+    id: item.id,
+    title: item.title ?? item.titulo ?? item.nombre ?? `Entregable #${item.id}`,
+    acceptanceCriteria:
+      item.acceptanceCriteria
+      ?? item.criterios_aceptacion
+      ?? item.descripcion
+      ?? '',
+    responsibleId:
+      item.responsibleId
+      ?? item.responsable_id
+      ?? item.responsable?.id
+      ?? '',
+    responsibleName,
+    dueDate:
+      item.dueDate
+      ?? item.fecha_entrega
+      ?? item.fecha_limite
+      ?? item.fecha_vencimiento
+      ?? '',
+    progress: Number.isFinite(rawProgress) ? Math.min(100, Math.max(0, rawProgress)) : 0,
+    estimatedHours: Number.isFinite(rawEstimatedHours) ? Math.max(0, rawEstimatedHours) : 0,
+    status: item.status ?? item.estado ?? 'pending',
+  }
 }
 
 const Deliverables = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const isProjectClosed = activeProject?.status === 'Cerrado'
+  const isProjectClosed = ['cerrado', 'cancelado'].includes(
+    String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
+  )
   const [deliverables, setDeliverables] = useState([])
   const [members, setMembers] = useState([])
   const [search, setSearch] = useState('')
@@ -43,14 +105,16 @@ const Deliverables = () => {
       setIsLoading(true)
       setError('')
       try {
-        const query = `?projectId=${encodeURIComponent(activeProjectId)}`
-        const [deliverableResult, memberResult] = await Promise.all([
-          httpClient.get(`/pm/deliverables${query}`),
-          httpClient.get(`/pm/team${query}`),
-        ])
+        const payload = unwrapApiResponse(
+          await httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
+        )
+        const proyecto = payload?.proyecto ?? payload ?? {}
+        const rawDeliverables = Array.isArray(proyecto.entregables) ? proyecto.entregables : []
+        const rawMembers = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
+
         if (isMounted) {
-          setDeliverables(toApiCollection(deliverableResult))
-          setMembers(toApiCollection(memberResult))
+          setDeliverables(rawDeliverables.map(normalizeDeliverable))
+          setMembers(rawMembers.map(normalizeMember))
         }
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar los entregables.')
@@ -65,10 +129,19 @@ const Deliverables = () => {
     }
   }, [activeProjectId])
 
+  const getResponsibleName = (item) => {
+    if (item.responsibleName) return item.responsibleName
+    const match = members.find(
+      (member) => String(member.id) === String(item.responsibleId)
+        || String(member.userId) === String(item.responsibleId),
+    )
+    return match?.name ?? 'Sin asignar'
+  }
+
   const filteredDeliverables = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase('es-MX')
     return deliverables.filter((item) => {
-      const responsible = members.find((member) => member.id === item.responsibleId)?.name ?? ''
+      const responsible = getResponsibleName(item)
       const matchesSearch = !normalizedSearch
         || `${item.title} ${item.acceptanceCriteria} ${responsible}`
           .toLocaleLowerCase('es-MX')
@@ -110,17 +183,28 @@ const Deliverables = () => {
     }
     setIsSaving(true)
     try {
+      const nextProgress = formValues.status === 'approved' ? 100 : progress
       const payload = {
         ...formValues,
         projectId: activeProjectId,
+        proyecto_id: activeProjectId,
+        titulo: formValues.title,
+        criterios_aceptacion: formValues.acceptanceCriteria,
+        responsable_id: formValues.responsibleId || null,
+        fecha_entrega: formValues.dueDate || null,
+        horas_estimadas: estimatedHours,
         estimatedHours,
-        progress: formValues.status === 'approved' ? 100 : progress,
+        porcentaje_avance: nextProgress,
+        progress: nextProgress,
+        estado: formValues.status,
       }
-      const savedItem = unwrapApiResponse(editingItem
+      const rawSaved = unwrapApiResponse(editingItem
         ? await httpClient.put(`/pm/deliverables/${editingItem.id}?projectId=${encodeURIComponent(activeProjectId)}`, payload)
         : await httpClient.post('/pm/deliverables', payload))
+      const savedItem = normalizeDeliverable(rawSaved?.entregable ?? rawSaved ?? payload)
+
       setDeliverables((current) => editingItem
-        ? current.map((item) => (item.id === savedItem.id ? savedItem : item))
+        ? current.map((item) => (String(item.id) === String(savedItem.id) ? savedItem : item))
         : [savedItem, ...current])
       setIsModalOpen(false)
       await Swal.fire({
@@ -162,17 +246,28 @@ const Deliverables = () => {
     const status = decision
     setIsReviewing(true)
     try {
-      const updatedItem = unwrapApiResponse(await httpClient.patch(
+      const nextProgress = status === 'approved' ? 100 : reviewingItem.progress
+      const rawUpdated = unwrapApiResponse(await httpClient.patch(
         `/pm/deliverables/${reviewingItem.id}?projectId=${encodeURIComponent(activeProjectId)}`,
         {
           projectId: activeProjectId,
+          proyecto_id: activeProjectId,
           status,
-          progress: status === 'approved' ? 100 : reviewingItem.progress,
+          estado: status,
+          progress: nextProgress,
+          porcentaje_avance: nextProgress,
           reviewNote: observations,
+          observaciones: observations,
         },
       ))
+      const updatedItem = normalizeDeliverable(rawUpdated?.entregable ?? rawUpdated ?? {
+        ...reviewingItem,
+        status,
+        progress: nextProgress,
+      })
+
       setDeliverables((current) => current.map((entry) => (
-        entry.id === updatedItem.id ? updatedItem : entry
+        String(entry.id) === String(updatedItem.id) ? updatedItem : entry
       )))
       setIsReviewModalOpen(false)
       await Swal.fire({
@@ -208,7 +303,7 @@ const Deliverables = () => {
     {
       key: 'responsibleId',
       label: 'Responsable',
-      accessor: (item) => members.find((member) => member.id === item.responsibleId)?.name ?? 'Sin asignar',
+      accessor: (item) => getResponsibleName(item),
     },
     {
       key: 'dueDate',

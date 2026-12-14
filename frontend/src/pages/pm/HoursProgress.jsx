@@ -1,23 +1,66 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.js'
-import { formatDate } from '../../utils/formatters.js'
+import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { formatDate } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 
 const statusLabels = {
+  pendiente: 'Pendiente',
   pending: 'Pendiente',
+  aprobado: 'Aprobado',
   approved: 'Aprobado',
+  rechazado: 'Rechazado',
+  devuelto: 'Devuelto',
   returned: 'Devuelto',
 }
 
+const normalizeStatus = (rawStatus) => {
+  const value = String(rawStatus ?? 'pendiente').toLowerCase()
+  if (['aprobado', 'approved'].includes(value)) return 'approved'
+  if (['rechazado', 'devuelto', 'returned'].includes(value)) return 'returned'
+  return 'pending'
+}
+
+const normalizeEntry = (entry) => ({
+  ...entry,
+  id: entry.id,
+  memberId: entry.usuario_id ?? entry.usuario?.id ?? entry.memberId ?? '',
+  memberName:
+    entry.usuario?.nombre
+    ?? entry.usuario?.name
+    ?? entry.memberName
+    ?? '',
+  task:
+    entry.entregable?.titulo
+    ?? entry.entregable?.title
+    ?? entry.descripcion
+    ?? entry.task
+    ?? 'Actividad de proyecto',
+  hours: Number(entry.horas ?? entry.hours ?? 0) || 0,
+  date: entry.fecha_trabajo ?? entry.fecha ?? entry.date ?? '',
+  progress: Number(
+    entry.porcentaje_avance
+    ?? entry.avance
+    ?? entry.entregable?.avance_validado
+    ?? entry.progress
+    ?? 0,
+  ) || 0,
+  rawStatus: entry.estado_aprobacion ?? entry.status ?? 'pendiente',
+  status: normalizeStatus(entry.estado_aprobacion ?? entry.status),
+  reviewNote: entry.comentarios_revision ?? entry.reviewNote ?? '',
+  note: entry.descripcion ?? entry.note ?? '',
+})
+
 const HoursProgress = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const isProjectClosed = activeProject?.status === 'Cerrado'
+  const isProjectClosed = ['cerrado', 'cancelado'].includes(
+    String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
+  )
   const [entries, setEntries] = useState([])
   const [members, setMembers] = useState([])
   const [search, setSearch] = useState('')
@@ -32,15 +75,23 @@ const HoursProgress = () => {
       setIsLoading(true)
       setError('')
       try {
-        const query = `?projectId=${encodeURIComponent(activeProjectId)}`
-        const [hoursResult, teamResult] = await Promise.all([
-          httpClient.get(`/pm/hours${query}`),
-          httpClient.get(`/pm/team${query}`),
+        const [hoursResult, projectResult] = await Promise.all([
+          httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}/registros-horas`),
+          httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
         ])
-        if (isMounted) {
-          setEntries(toApiCollection(hoursResult))
-          setMembers(toApiCollection(teamResult))
-        }
+        if (!isMounted) return
+
+        const rawHours = toApiCollection(hoursResult)
+        const projectPayload = unwrapApiResponse(projectResult)
+        const proyecto = projectPayload?.proyecto ?? projectPayload ?? {}
+        const rawMembers = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
+
+        setEntries(rawHours.map(normalizeEntry))
+        setMembers(rawMembers.map((member) => ({
+          ...member,
+          id: member.usuario_id ?? member.usuario?.id ?? member.id,
+          name: member.usuario?.nombre ?? member.usuario?.name ?? member.name ?? 'Sin nombre',
+        })))
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar las horas y avances.')
       } finally {
@@ -53,10 +104,16 @@ const HoursProgress = () => {
     }
   }, [activeProjectId])
 
+  const resolveMemberName = (entry) => {
+    if (entry.memberName) return entry.memberName
+    const match = members.find((item) => String(item.id) === String(entry.memberId))
+    return match?.name ?? 'Sin asignar'
+  }
+
   const filteredEntries = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase('es-MX')
     return entries.filter((entry) => {
-      const member = members.find((item) => item.id === entry.memberId)?.name ?? ''
+      const member = resolveMemberName(entry)
       const matchesSearch = !normalizedSearch
         || `${member} ${entry.task} ${entry.note}`.toLocaleLowerCase('es-MX').includes(normalizedSearch)
       return matchesSearch && (statusFilter === 'all' || entry.status === statusFilter)
@@ -99,13 +156,30 @@ const HoursProgress = () => {
       if (!result.isConfirmed) return
     }
 
+    const backendStatus = status === 'approved' ? 'aprobado' : 'rechazado'
+
     try {
-      const updatedEntry = unwrapApiResponse(await httpClient.patch(
-        `/pm/hours/${entry.id}?projectId=${encodeURIComponent(activeProjectId)}`,
-        { projectId: activeProjectId, status, reviewNote },
+      const rawResponse = unwrapApiResponse(await httpClient.patch(
+        `/pm/registros-horas/${entry.id}/revisar`,
+        {
+          estado_aprobacion: backendStatus,
+          comentarios_revision: reviewNote || null,
+        },
       ))
+      const updatedRaw = rawResponse?.registro ?? rawResponse ?? {
+        ...entry,
+        estado_aprobacion: backendStatus,
+        comentarios_revision: reviewNote,
+      }
+      const updatedEntry = normalizeEntry({
+        ...entry,
+        ...updatedRaw,
+        usuario: entry.usuario ?? updatedRaw.usuario,
+        entregable: entry.entregable ?? updatedRaw.entregable,
+      })
+
       setEntries((current) => current.map((item) => (
-        item.id === updatedEntry.id ? updatedEntry : item
+        String(item.id) === String(updatedEntry.id) ? updatedEntry : item
       )))
       await Swal.fire({
         icon: 'success',
@@ -127,7 +201,7 @@ const HoursProgress = () => {
     {
       key: 'memberId',
       label: 'Colaborador',
-      accessor: (entry) => members.find((member) => member.id === entry.memberId)?.name ?? 'Sin asignar',
+      accessor: (entry) => resolveMemberName(entry),
     },
     { key: 'task', label: 'Tarea', accessor: (entry) => entry.task },
     { key: 'hours', label: 'Horas', accessor: (entry) => `${entry.hours} h` },
@@ -151,8 +225,8 @@ const HoursProgress = () => {
     {
       key: 'status',
       label: 'Validación',
-      render: (entry) => <span className={`pm-status-badge pm-status-badge--${entry.status}`}>{statusLabels[entry.status] ?? entry.status}</span>,
-      exportValue: (entry) => statusLabels[entry.status] ?? entry.status,
+      render: (entry) => <span className={`pm-status-badge pm-status-badge--${entry.status}`}>{statusLabels[entry.rawStatus] ?? statusLabels[entry.status] ?? entry.status}</span>,
+      exportValue: (entry) => statusLabels[entry.rawStatus] ?? statusLabels[entry.status] ?? entry.status,
     },
     {
       key: 'actions',
@@ -209,7 +283,9 @@ const HoursProgress = () => {
               <span>Validación</span>
               <select aria-label="Filtrar registros por validación" onChange={(event) => setStatusFilter(event.target.value)} value={statusFilter}>
                 <option value="all">Todos los estados</option>
-                {Object.entries(statusLabels).map(([status, label]) => <option key={status} value={status}>{label}</option>)}
+                <option value="pending">Pendiente</option>
+                <option value="approved">Aprobado</option>
+                <option value="returned">Devuelto / Rechazado</option>
               </select>
             </label>
             <ExportToolbar columns={columns} filename="horas-y-avances" rows={filteredEntries} />

@@ -1,7 +1,7 @@
-import { handleAdminFallback } from './adminFallback.js'
-import { handlePmFallback } from './pmFallback.js'
-import { handleCollaboratorFallback } from './collaboratorFallback.js'
-import { handleClientFallback } from './clientFallback.js'
+import { handleAdminFallback } from './adminFallback.jsx'
+import { handlePmFallback } from './pmFallback.jsx'
+import { handleCollaboratorFallback } from './collaboratorFallback.jsx'
+import { handleClientFallback } from './clientFallback.jsx'
 
 const fallbackResponses = {
   'GET /dashboard/summary': {

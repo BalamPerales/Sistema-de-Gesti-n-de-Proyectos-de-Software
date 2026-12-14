@@ -1,5 +1,5 @@
 import { useContext } from 'react'
-import { CurrencyContext } from '../context/currencyContext.js'
+import { CurrencyContext } from '../context/currencyContext.jsx'
 
 const useCurrency = () => {
   const context = useContext(CurrencyContext)

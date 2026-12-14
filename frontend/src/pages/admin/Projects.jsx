@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { httpClient } from '../../api/httpClient.js'
+import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { useCurrency } from '../../hooks/useCurrency.js'
-import { toApiCollection } from '../../utils/apiResponse.js'
-import { formatDate } from '../../utils/formatters.js'
+import { useCurrency } from '../../hooks/useCurrency.jsx'
+import { toApiCollection } from '../../utils/apiResponse.jsx'
+import { formatDate } from '../../utils/formatters.jsx'
 
 const Projects = () => {
   const { formatCurrency } = useCurrency()

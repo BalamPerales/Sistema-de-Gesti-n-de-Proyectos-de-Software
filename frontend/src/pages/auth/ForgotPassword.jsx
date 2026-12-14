@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router-dom'
-import { httpClient } from '../../api/httpClient.js'
-import { useForm } from '../../hooks/useForm.js'
+import { httpClient } from '../../api/httpClient.jsx'
+import { useForm } from '../../hooks/useForm.jsx'
 import { Icon } from '../../components/shared/Icon.jsx'
 import '../../styles/auth.css'
 

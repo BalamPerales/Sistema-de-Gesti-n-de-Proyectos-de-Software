@@ -1,4 +1,4 @@
-import { roleLabels, roles } from '../constants/roles.js'
+import { roleLabels, roles } from '../constants/roles.jsx'
 
 const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString()
 
