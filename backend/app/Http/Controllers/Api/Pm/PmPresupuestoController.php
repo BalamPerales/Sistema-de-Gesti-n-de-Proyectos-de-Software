@@ -37,7 +37,7 @@ class PmPresupuestoController extends Controller
         $datos = $request->validate([
             'moneda'                           => ['required', 'string', 'size:3'],
             'porcentaje_contingencias'         => ['required', 'numeric', 'min:0', 'max:100'],
-            'modo_precio'                      => ['required', 'in:margen_venta,recargo_costo'],
+            'modo_precio'                      => ['required', 'in:margen_sobre_venta,recargo_sobre_costo,margen_venta,recargo_costo'],
             'porcentaje_margen'                => ['required', 'numeric', 'min:0', 'max:99.99'],
             'tratamiento_fiscal'               => ['required', 'string', 'max:100'],
             'porcentaje_impuestos'             => ['required', 'numeric', 'min:0', 'max:100'],
@@ -54,7 +54,12 @@ class PmPresupuestoController extends Controller
             'condiciones_pago'                 => ['nullable', 'array'],
         ]);
 
-        return DB::transaction(function () use ($request, $proyecto, $datos) {
+        $modoPrecio = match ($datos['modo_precio']) {
+            'margen_venta', 'margen_sobre_venta' => 'margen_sobre_venta',
+            'recargo_costo', 'recargo_sobre_costo' => 'recargo_sobre_costo',
+        };
+
+        return DB::transaction(function () use ($request, $proyecto, $datos, $modoPrecio) {
             $ultimaVersion = $proyecto->presupuestos()->max('numero_version') ?? 0;
             $nuevaVersion = $ultimaVersion + 1;
 
@@ -106,7 +111,7 @@ class PmPresupuestoController extends Controller
             $montoContingencias = round($costoBase * ($datos['porcentaje_contingencias'] / 100), 2);
             $costoTotalEstimado = round($costoBase + $montoContingencias, 2);
 
-            if ($datos['modo_precio'] === 'margen_venta') {
+            if ($modoPrecio === 'margen_sobre_venta') {
                 $subtotal = round($costoTotalEstimado / (1 - ($datos['porcentaje_margen'] / 100)), 2);
                 $montoMargen = round($subtotal - $costoTotalEstimado, 2);
             } else {
@@ -130,7 +135,7 @@ class PmPresupuestoController extends Controller
                 'total_cargos_adicionales'         => $totalCargosAdicionales,
                 'monto_contingencias'              => $montoContingencias,
                 'costo_total_estimado'             => $costoTotalEstimado,
-                'modo_precio'                      => $datos['modo_precio'],
+                'modo_precio'                      => $modoPrecio,
                 'porcentaje_margen'                => $datos['porcentaje_margen'],
                 'monto_margen'                     => $montoMargen,
                 'subtotal_antes_impuestos'         => $subtotal,

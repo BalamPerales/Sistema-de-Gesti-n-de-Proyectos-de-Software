@@ -6,22 +6,86 @@ import { DataTable } from '../../components/shared/DataTable.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
 import { useAuth } from '../../hooks/useAuth.jsx'
 import { ActualizarEvidenciaModal } from '../../components/modals/ActualizarEvidenciaModal.jsx'
-import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDate } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 import '../../styles/collaborator.css'
 
 const statusLabels = {
   approved: 'Aprobado',
+  aprobado: 'Aprobado',
   in_progress: 'En proceso',
+  en_progreso: 'En proceso',
   pending: 'Pendiente',
+  pendiente: 'Pendiente',
   returned: 'Devuelto',
+  devuelto: 'Devuelto',
   under_review: 'En revisión',
+  en_revision: 'En revisión',
+}
+
+const normalizeStatus = (raw) => {
+  const key = String(raw ?? 'pending').toLowerCase()
+  const map = {
+    aprobado: 'approved',
+    approved: 'approved',
+    en_progreso: 'in_progress',
+    in_progress: 'in_progress',
+    pendiente: 'pending',
+    pending: 'pending',
+    devuelto: 'returned',
+    returned: 'returned',
+    en_revision: 'under_review',
+    under_review: 'under_review',
+  }
+  return map[key] ?? key
+}
+
+const normalizeProject = (item) => ({
+  id: String(item.id ?? ''),
+  name: item.nombre ?? item.name ?? 'Proyecto',
+  status: item.estado ?? item.status ?? 'En curso',
+})
+
+const normalizeTask = (item) => {
+  const latestReview = Array.isArray(item.revisiones) && item.revisiones.length
+    ? item.revisiones[item.revisiones.length - 1]
+    : null
+  const evidenceNote = item.notes ?? item.link ?? item.fileName ?? ''
+  const evidences = evidenceNote
+    ? [{
+        id: item.evidenceId ?? `ev-${item.id}`,
+        fileName: item.fileName ?? '',
+        link: item.link ?? '',
+        notes: item.notes ?? '',
+      }]
+    : (Array.isArray(item.evidences) ? item.evidences : [])
+
+  return {
+    id: item.id,
+    projectId: String(item.proyecto_id ?? item.projectId ?? ''),
+    projectName: item.proyecto?.nombre ?? '',
+    title: item.titulo ?? item.title ?? 'Entregable',
+    description: item.descripcion ?? item.description ?? '',
+    acceptanceCriteria: item.criterios_aceptacion ?? item.acceptanceCriteria ?? 'Cumplir alcance y validación del PM.',
+    dueDate: item.fecha_limite ?? item.fecha_entrega ?? item.dueDate ?? '',
+    completedAt: item.fecha_entrega_real ?? item.completedAt ?? '',
+    status: normalizeStatus(item.estado ?? item.status),
+    progress: Number(item.avance_reportado ?? item.avance ?? item.progress ?? 0) || 0,
+    reviewObservations:
+      item.observaciones_revision
+      ?? item.observaciones
+      ?? latestReview?.observaciones
+      ?? latestReview?.comentario
+      ?? item.reviewObservations
+      ?? '',
+    evidences,
+  }
 }
 
 const formatProjectDate = (value) => {
   if (!value) return 'Sin fecha'
-  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!dateOnlyMatch) return formatDate(value)
   const [, year, month, day] = dateOnlyMatch
   return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -35,7 +99,7 @@ const CollaboratorProjects = () => {
   const requestedTaskId = location.state?.taskId ?? ''
   const [projects, setProjects] = useState([])
   const [tasks, setTasks] = useState([])
-  const [projectFilter, setProjectFilter] = useState(activeProjectId || 'all')
+  const [projectFilter, setProjectFilter] = useState(activeProjectId ? String(activeProjectId) : 'all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [selectedTaskId, setSelectedTaskId] = useState(requestedTaskId)
@@ -45,19 +109,35 @@ const CollaboratorProjects = () => {
   const [error, setError] = useState('')
 
   useEffect(() => {
+    if (activeProjectId) {
+      setProjectFilter(String(activeProjectId))
+    }
+  }, [activeProjectId])
+
+  useEffect(() => {
     let isMounted = true
     const loadAssignedWork = async () => {
       setIsLoading(true)
       setError('')
       try {
-        const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-        const [projectResult, taskResult] = await Promise.all([
-          httpClient.get(`/collaborator/projects?userId=${userId}`),
-          httpClient.get(`/collaborator/deliverables?userId=${userId}`),
+        const [projectRes, taskRes] = await Promise.all([
+          httpClient.get('/colaborador/proyectos'),
+          httpClient.get('/colaborador/entregables'),
         ])
         if (!isMounted) return
-        setProjects(toApiCollection(projectResult))
-        setTasks(toApiCollection(taskResult))
+
+        const projPayload = unwrapApiResponse(projectRes)
+        const rawProjects = Array.isArray(projPayload?.proyectos)
+          ? projPayload.proyectos
+          : Array.isArray(projPayload) ? projPayload : []
+
+        const taskPayload = unwrapApiResponse(taskRes)
+        const rawTasks = Array.isArray(taskPayload?.entregables)
+          ? taskPayload.entregables
+          : Array.isArray(taskPayload) ? taskPayload : []
+
+        setProjects(rawProjects.map(normalizeProject))
+        setTasks(rawTasks.map(normalizeTask))
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar tus proyectos y tareas.')
       } finally {
@@ -69,13 +149,14 @@ const CollaboratorProjects = () => {
     return () => {
       isMounted = false
     }
-  }, [user?.email, user?.id])
+  }, [user?.id])
 
-  const selectedTask = tasks.find((task) => task.id === selectedTaskId)
+  const selectedTask = tasks.find((task) => String(task.id) === String(selectedTaskId))
+
   const filteredTasks = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase('es-MX')
     return tasks.filter((task) => {
-      const matchesProject = projectFilter === 'all' || task.projectId === projectFilter
+      const matchesProject = projectFilter === 'all' || String(task.projectId) === String(projectFilter)
       const matchesStatus = statusFilter === 'all' || task.status === statusFilter
       const matchesSearch = !normalizedSearch
         || `${task.title} ${task.description} ${task.acceptanceCriteria} ${task.reviewObservations}`
@@ -101,38 +182,56 @@ const CollaboratorProjects = () => {
     setIsSaving(true)
     setError('')
     try {
-      const payload = new FormData()
-      payload.append('projectId', selectedTask.projectId)
-      payload.append('userId', String(user?.id ?? user?.email ?? ''))
-      payload.append('fileName', evidence.fileName)
-      payload.append('link', evidence.link)
-      payload.append('notes', evidence.notes)
-      payload.append('evidenceId', evidence.evidenceId ?? '')
-      payload.append('progress', String(evidence.progress))
-      if (evidence.file) payload.append('file', evidence.file)
+      const progressValue = Number(evidence.progress ?? selectedTask.progress ?? 0)
+      if (!Number.isFinite(progressValue) || progressValue < 0 || progressValue > 100) {
+        throw new Error('El porcentaje de avance debe estar entre 0% y 100%.')
+      }
 
-      const result = unwrapApiResponse(await httpClient.post(
-        `/collaborator/deliverables/${encodeURIComponent(selectedTask.id)}/evidence?projectId=${encodeURIComponent(selectedTask.projectId)}&userId=${encodeURIComponent(user?.id ?? user?.email ?? '')}`,
-        payload,
+      const rawResult = unwrapApiResponse(await httpClient.patch(
+        `/colaborador/entregables/${encodeURIComponent(selectedTask.id)}/avance`,
+        {
+          avance_reportado: progressValue,
+          enviar_a_revision: true,
+        },
       ))
-      const savedTask = result?.task ?? result
-      setTasks((current) => current.map((task) => (
-        task.id === savedTask.id ? { ...savedTask, progress: evidence.progress } : task
-      )))
+      const updatedEntity = rawResult?.entregable ?? rawResult
+      const nextEvidence = {
+        id: evidence.evidenceId || `evi-${Date.now()}`,
+        fileName: evidence.fileName || '',
+        link: evidence.link || '',
+        notes: evidence.notes || '',
+      }
+
+      setTasks((current) => current.map((task) => {
+        if (String(task.id) !== String(selectedTask.id)) return task
+        const normalizedUpdated = normalizeTask({
+          ...task,
+          ...updatedEntity,
+          avance_reportado: updatedEntity?.avance_reportado ?? progressValue,
+          estado: updatedEntity?.estado ?? 'en_revision',
+        })
+        return {
+          ...normalizedUpdated,
+          evidences: (nextEvidence.fileName || nextEvidence.link || nextEvidence.notes)
+            ? [nextEvidence, ...(task.evidences ?? [])]
+            : task.evidences,
+        }
+      }))
+
       closeEvidenceModal()
       await Swal.fire({
         icon: 'success',
-        title: 'Evidencia enviada',
-        text: 'La tarea quedó En revisión para validación del responsable.',
+        title: 'Avance y evidencia enviados',
+        text: rawResult?.message || 'La tarea quedó En revisión para validación del responsable.',
         timer: 1700,
         showConfirmButton: false,
       })
     } catch (requestError) {
-      setError(requestError.message || 'No se pudo guardar la evidencia.')
+      setError(requestError.message || 'No se pudo guardar el avance.')
       await Swal.fire({
         icon: 'error',
         title: 'No se pudo enviar',
-        text: requestError.message || 'Verifica la evidencia e intenta de nuevo.',
+        text: requestError.message || 'Verifica los datos e intenta de nuevo.',
         confirmButtonText: 'Aceptar',
       })
     } finally {
@@ -173,21 +272,19 @@ const CollaboratorProjects = () => {
     },
     {
       key: 'evidences',
-      label: 'Evidencia',
+      label: 'Evidencia / Avance',
       render: (task) => {
         const evidence = task.evidences?.[0]
-        return evidence
-          ? (
-            <div className="collab-evidence-list">
-              {evidence.link
-                ? <a href={evidence.link} rel="noreferrer" target="_blank">{evidence.fileName || evidence.link}</a>
-                : <strong>{evidence.fileName || 'Nota adjunta'}</strong>}
-              {evidence.notes && <small>{evidence.notes}</small>}
-            </div>
-          )
-          : <span className="pm-muted-cell">Sin evidencia</span>
+        return (
+          <div className="collab-evidence-list">
+            <strong>Avance: {task.progress}%</strong>
+            {evidence && (evidence.link
+              ? <a href={evidence.link} rel="noreferrer" target="_blank">{evidence.fileName || evidence.link}</a>
+              : <span>{evidence.fileName || evidence.notes || ''}</span>)}
+          </div>
+        )
       },
-      exportValue: (task) => task.evidences?.[0]?.fileName ?? task.evidences?.[0]?.link ?? '',
+      exportValue: (task) => `${task.progress}%`,
     },
     {
       key: 'reviewObservations',
@@ -206,7 +303,7 @@ const CollaboratorProjects = () => {
           type="button"
         >
           <i className="fa-solid fa-paperclip" />
-          {task.evidences?.length ? 'Actualizar evidencia' : 'Subir evidencia'}
+          {task.evidences?.length ? 'Actualizar evidencia' : 'Reportar avance'}
         </button>
       ),
       exportValue: () => '',
@@ -219,9 +316,9 @@ const CollaboratorProjects = () => {
         <div>
           <span className="pm-eyebrow">SEGUIMIENTO PERSONAL</span>
           <h1>Mis Proyectos y Tareas</h1>
-          <p>Consulta criterios, estados y evidencias de las actividades que tienes asignadas.</p>
+          <p>Consulta criterios, estados y reporta avances de las actividades asignadas.</p>
         </div>
-        <span className="pm-status-pill"><i /> {activeProject?.status ?? 'Proyecto asignado'}</span>
+        <span className="pm-status-pill"><i /> {activeProject?.status ?? activeProject?.estado ?? 'Proyecto asignado'}</span>
       </header>
 
       {error && <div className="pm-alert" role="alert">{error}</div>}
@@ -257,12 +354,15 @@ const CollaboratorProjects = () => {
         />
         <div className="admin-table-footer">
           <span>{filteredTasks.length} de {tasks.length} tareas asignadas</span>
-          <span>Proyecto activo: {activeProject?.name ?? '—'}</span>
+          <span>Proyecto activo: {activeProject?.name ?? activeProject?.nombre ?? '—'}</span>
         </div>
       </section>
 
       <ActualizarEvidenciaModal
-        initialValue={selectedTask?.evidences?.[0]}
+        initialValue={{
+          ...(selectedTask?.evidences?.[0] ?? {}),
+          progress: selectedTask?.progress ?? 0,
+        }}
         isSaving={isSaving}
         onClose={closeEvidenceModal}
         onSubmit={handleSaveEvidence}

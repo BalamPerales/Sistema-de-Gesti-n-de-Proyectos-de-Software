@@ -5,10 +5,9 @@ import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { ActualizarEvidenciaModal } from '../../components/modals/ActualizarEvidenciaModal.jsx'
 import { useAuth } from '../../hooks/useAuth.jsx'
 import { useForm } from '../../hooks/useForm.jsx'
-import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.jsx'
+import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDate, formatNumber } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 import '../../styles/collaborator.css'
@@ -16,27 +15,27 @@ import '../../styles/collaborator.css'
 const emptyHourForm = {
   projectId: '',
   taskId: '',
+  workDate: '',
   hours: '',
   progress: 0,
   description: '',
-  evidenceFile: null,
-  evidenceFileName: '',
-  evidenceLink: '',
-  evidenceNotes: '',
 }
 
 const hourFormRules = {
   projectId: { required: true },
   taskId: { required: true },
   hours: { required: true },
-  progress: { required: true },
-  description: { required: true, minLength: 8 },
+  description: { required: true, minLength: 3 },
 }
 
 const statusLabels = {
   approved: 'Aprobado',
+  aprobado: 'Aprobado',
   pending: 'Pendiente',
+  pendiente: 'Pendiente',
   returned: 'Devuelto',
+  rechazado: 'Rechazado',
+  devuelto: 'Devuelto',
   draft: 'Borrador',
 }
 
@@ -56,9 +55,55 @@ const getWeekRange = () => {
   return { start: localDateValue(start), end: localDateValue(end) }
 }
 
+const normalizeStatus = (raw) => {
+  const key = String(raw ?? 'pending').toLowerCase()
+  const map = {
+    aprobado: 'approved',
+    approved: 'approved',
+    pendiente: 'pending',
+    pending: 'pending',
+    rechazado: 'returned',
+    devuelto: 'returned',
+    returned: 'returned',
+    borrador: 'draft',
+    draft: 'draft',
+  }
+  return map[key] ?? key
+}
+
+const normalizeProject = (item) => ({
+  id: String(item.id ?? ''),
+  name: item.nombre ?? item.name ?? 'Proyecto',
+})
+
+const normalizeTask = (item) => ({
+  id: String(item.id ?? ''),
+  projectId: String(item.proyecto_id ?? item.projectId ?? ''),
+  title: item.titulo ?? item.title ?? 'Entregable',
+  progress: Number(item.avance_reportado ?? item.progress ?? 0) || 0,
+})
+
+const normalizeHourEntry = (item, projectsMap, tasksMap) => {
+  const projectId = String(item.proyecto_id ?? item.projectId ?? '')
+  const taskId = String(item.entregable_id ?? item.taskId ?? '')
+  return {
+    id: item.id,
+    projectId,
+    projectName: item.proyecto?.nombre ?? projectsMap.get(projectId) ?? 'Proyecto asignado',
+    taskId,
+    task: item.entregable?.titulo ?? tasksMap.get(taskId) ?? 'Entregable',
+    date: String(item.fecha_trabajo ?? item.date ?? '').slice(0, 10),
+    hours: Number(item.horas ?? item.hours ?? 0) || 0,
+    progress: Number(item.avance_reportado ?? item.progress ?? 0) || 0,
+    status: normalizeStatus(item.estado_aprobacion ?? item.status),
+    description: item.descripcion_actividad ?? item.description ?? '',
+    reviewNote: item.observaciones_revision ?? item.reviewNote ?? '',
+  }
+}
+
 const formatProjectDate = (value) => {
   if (!value) return '—'
-  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!dateOnlyMatch) return formatDate(value)
   const [, year, month, day] = dateOnlyMatch
   return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -71,47 +116,33 @@ const HoursLog = () => {
   const location = useLocation()
   const initialValues = {
     ...emptyHourForm,
-    projectId: activeProjectId ?? '',
-    taskId: location.state?.taskId ?? '',
+    projectId: activeProjectId ? String(activeProjectId) : '',
+    taskId: location.state?.taskId ? String(location.state.taskId) : '',
+    workDate: localDateValue(new Date()),
   }
-  const { values, errors, handleChange, reset, setFieldValue, validate } = useForm(initialValues, hourFormRules)
+  const { values, errors, handleChange, reset, validate } = useForm(initialValues, hourFormRules)
   const [projects, setProjects] = useState([])
-  const [tasks, setTasks] = useState([])
-  const [entries, setEntries] = useState([])
+  const [allTasks, setAllTasks] = useState([])
+  const [allEntries, setAllEntries] = useState([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('all')
   const [weekRange] = useState(getWeekRange)
   const [isLoadingProjects, setIsLoadingProjects] = useState(true)
   const [isLoadingHistory, setIsLoadingHistory] = useState(false)
   const [isSaving, setIsSaving] = useState(false)
-  const [isEvidenceModalOpen, setIsEvidenceModalOpen] = useState(false)
   const [error, setError] = useState('')
-  const selectedProjectId = values.projectId || activeProjectId || ''
-  const selectedTask = tasks.find((task) => task.id === values.taskId)
 
-  const handleAttachEvidence = async (evidence) => {
-    setFieldValue('evidenceFile', evidence.file)
-    setFieldValue('evidenceFileName', evidence.fileName)
-    setFieldValue('evidenceLink', evidence.link)
-    setFieldValue('evidenceNotes', evidence.notes)
-    setFieldValue('progress', String(evidence.progress))
-    setIsEvidenceModalOpen(false)
-    await Swal.fire({
-      icon: 'success',
-      title: 'Evidencia adjuntada',
-      text: 'Se enviará junto con el registro de horas.',
-      timer: 1400,
-      showConfirmButton: false,
-    })
-  }
+  const selectedProjectId = String(values.projectId || activeProjectId || '')
 
   useEffect(() => {
     let isMounted = true
     const loadProjects = async () => {
       try {
-        const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-        const result = await httpClient.get(`/collaborator/projects?userId=${userId}`)
-        if (isMounted) setProjects(toApiCollection(result))
+        const res = await httpClient.get('/colaborador/proyectos')
+        if (!isMounted) return
+        const payload = unwrapApiResponse(res)
+        const raw = Array.isArray(payload?.proyectos) ? payload.proyectos : Array.isArray(payload) ? payload : []
+        setProjects(raw.map(normalizeProject))
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar los proyectos asignados.')
       } finally {
@@ -123,39 +154,62 @@ const HoursLog = () => {
     return () => {
       isMounted = false
     }
-  }, [user?.email, user?.id])
+  }, [user?.id])
 
   useEffect(() => {
-    if (!selectedProjectId) return undefined
-
     let isMounted = true
-    const loadProjectData = async () => {
+    const loadTasksAndHours = async () => {
       setIsLoadingHistory(true)
       setError('')
       try {
-        const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-        const projectQuery = `projectId=${encodeURIComponent(selectedProjectId)}&userId=${userId}`
-        const historyQuery = `${projectQuery}&startDate=${weekRange.start}&endDate=${weekRange.end}`
-        const [taskResult, hourResult] = await Promise.all([
-          httpClient.get(`/collaborator/deliverables?${projectQuery}`),
-          httpClient.get(`/collaborator/hours?${historyQuery}`),
+        const [taskRes, hourRes] = await Promise.all([
+          httpClient.get('/colaborador/entregables'),
+          httpClient.get('/colaborador/horas'),
         ])
-        if (isMounted) {
-          setTasks(toApiCollection(taskResult))
-          setEntries(toApiCollection(hourResult))
-        }
+        if (!isMounted) return
+
+        const taskPayload = unwrapApiResponse(taskRes)
+        const rawTasks = Array.isArray(taskPayload?.entregables)
+          ? taskPayload.entregables
+          : Array.isArray(taskPayload) ? taskPayload : []
+        const normalizedTasks = rawTasks.map(normalizeTask)
+
+        const hourPayload = unwrapApiResponse(hourRes)
+        const rawHours = Array.isArray(hourPayload?.data)
+          ? hourPayload.data
+          : Array.isArray(hourPayload?.horas)
+            ? hourPayload.horas
+            : Array.isArray(hourPayload) ? hourPayload : []
+
+        const projectsMap = new Map(projects.map((p) => [String(p.id), p.name]))
+        const tasksMap = new Map(normalizedTasks.map((t) => [String(t.id), t.title]))
+
+        setAllTasks(normalizedTasks)
+        setAllEntries(rawHours.map((entry) => normalizeHourEntry(entry, projectsMap, tasksMap)))
       } catch (requestError) {
-        if (isMounted) setError(requestError.message || 'No se pudo cargar el historial semanal.')
+        if (isMounted) setError(requestError.message || 'No se pudo cargar el historial de horas.')
       } finally {
         if (isMounted) setIsLoadingHistory(false)
       }
     }
 
-    loadProjectData()
+    loadTasksAndHours()
     return () => {
       isMounted = false
     }
-  }, [selectedProjectId, user?.email, user?.id, weekRange.end, weekRange.start])
+  }, [projects, user?.id])
+
+  const projectTasks = useMemo(() => (
+    selectedProjectId
+      ? allTasks.filter((task) => String(task.projectId) === selectedProjectId)
+      : allTasks
+  ), [allTasks, selectedProjectId])
+
+  const entries = useMemo(() => (
+    selectedProjectId
+      ? allEntries.filter((entry) => String(entry.projectId) === selectedProjectId)
+      : allEntries
+  ), [allEntries, selectedProjectId])
 
   const filteredEntries = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase('es-MX')
@@ -171,99 +225,95 @@ const HoursLog = () => {
 
   const handleProjectChange = (event) => {
     const projectId = event.target.value
-    reset({ ...emptyHourForm, projectId })
-    if (!projectId) {
-      setTasks([])
-      setEntries([])
-      setIsLoadingHistory(false)
+    reset({
+      ...emptyHourForm,
+      projectId,
+      workDate: values.workDate || localDateValue(new Date()),
+    })
+    if (projectId && projectId !== String(activeProjectId ?? '')) {
+      selectActiveProject(projectId)
     }
-    if (projectId !== activeProjectId) selectActiveProject(projectId)
   }
 
-  const submitRecord = async (event, status) => {
+  const submitRecord = async (event) => {
     event.preventDefault()
     if (!validate()) {
       await Swal.fire({
         icon: 'warning',
         title: 'Revisa el registro',
-        text: 'Completa el proyecto, la tarea, las horas, el avance y una descripción del trabajo.',
+        text: 'Completa el proyecto, la tarea, las horas y una descripción de la actividad.',
         confirmButtonText: 'Entendido',
       })
       return
     }
 
     const hoursValue = Number(values.hours)
-    const progressValue = Number(values.progress)
-    if (!Number.isFinite(hoursValue) || hoursValue <= 0 || hoursValue > 24) {
+    if (!Number.isFinite(hoursValue) || hoursValue < 0.25 || hoursValue > 24) {
       await Swal.fire({
         icon: 'warning',
         title: 'Horas fuera de rango',
-        text: 'Registra más de 0 y hasta 24 horas por entrada.',
-        confirmButtonText: 'Entendido',
-      })
-      return
-    }
-    if (!Number.isFinite(progressValue) || progressValue < 0 || progressValue > 100) {
-      await Swal.fire({
-        icon: 'warning',
-        title: 'Avance fuera de rango',
-        text: 'El porcentaje de avance debe estar entre 0% y 100%.',
-        confirmButtonText: 'Entendido',
-      })
-      return
-    }
-    if (values.evidenceFile && values.evidenceFile.size > 10 * 1024 * 1024) {
-      await Swal.fire({
-        icon: 'warning',
-        title: 'Archivo demasiado grande',
-        text: 'El archivo opcional no puede superar 10 MB.',
+        text: 'Registra entre 0.25 y 24 horas por entrada.',
         confirmButtonText: 'Entendido',
       })
       return
     }
 
-    if (status === 'pending') {
-      const confirmation = await Swal.fire({
-        icon: 'question',
-        title: 'Enviar horas a validación',
-        text: `${hoursValue} horas quedarán asociadas a ${tasks.find((task) => task.id === values.taskId)?.title ?? 'la tarea seleccionada'}.`,
-        showCancelButton: true,
-        confirmButtonText: 'Enviar registro',
-        cancelButtonText: 'Seguir editando',
-      })
-      if (!confirmation.isConfirmed) return
-    }
+    const workDate = values.workDate || localDateValue(new Date())
+    const taskTitle = projectTasks.find((t) => String(t.id) === String(values.taskId))?.title ?? 'la tarea seleccionada'
+
+    const confirmation = await Swal.fire({
+      icon: 'question',
+      title: 'Enviar horas a validación',
+      text: `${hoursValue} horas quedarán asociadas a ${taskTitle}.`,
+      showCancelButton: true,
+      confirmButtonText: 'Enviar registro',
+      cancelButtonText: 'Seguir editando',
+    })
+    if (!confirmation.isConfirmed) return
 
     setIsSaving(true)
     setError('')
     try {
-      const payload = new FormData()
-      payload.append('projectId', selectedProjectId)
-      payload.append('userId', String(user?.id ?? user?.email ?? ''))
-      payload.append('taskId', values.taskId)
-      payload.append('hours', String(hoursValue))
-      payload.append('progress', String(progressValue))
-      payload.append('description', values.description.trim())
-      payload.append('status', status)
-      payload.append('fileName', values.evidenceFile?.name ?? values.evidenceFileName)
-      payload.append('evidenceLink', values.evidenceLink)
-      payload.append('evidenceNotes', values.evidenceNotes)
-      if (values.evidenceFile) payload.append('file', values.evidenceFile)
+      const rawRes = unwrapApiResponse(await httpClient.post(
+        `/colaborador/entregables/${encodeURIComponent(values.taskId)}/horas`,
+        {
+          fecha_trabajo: workDate,
+          horas: hoursValue,
+          descripcion_actividad: values.description.trim(),
+        },
+      ))
+      const created = rawRes?.registro ?? rawRes
+      const projectsMap = new Map(projects.map((p) => [String(p.id), p.name]))
+      const tasksMap = new Map(allTasks.map((t) => [String(t.id), t.title]))
+      const normalizedEntry = normalizeHourEntry(
+        {
+          ...created,
+          proyecto_id: created?.proyecto_id ?? selectedProjectId,
+          entregable_id: created?.entregable_id ?? values.taskId,
+          fecha_trabajo: created?.fecha_trabajo ?? workDate,
+          horas: created?.horas ?? hoursValue,
+          descripcion_actividad: created?.descripcion_actividad ?? values.description.trim(),
+          estado_aprobacion: created?.estado_aprobacion ?? 'pendiente',
+        },
+        projectsMap,
+        tasksMap,
+      )
 
-      const entry = unwrapApiResponse(await httpClient.post('/collaborator/hours', payload))
-      setEntries((current) => [entry, ...current])
-      reset({ ...emptyHourForm, projectId: selectedProjectId })
+      setAllEntries((current) => [normalizedEntry, ...current])
+      reset({
+        ...emptyHourForm,
+        projectId: selectedProjectId,
+        workDate: localDateValue(new Date()),
+      })
       await Swal.fire({
         icon: 'success',
-        title: status === 'draft' ? 'Borrador guardado' : 'Registro enviado',
-        text: status === 'draft'
-          ? 'Puedes continuar editando este registro desde el historial.'
-          : 'El registro quedó pendiente de validación.',
+        title: 'Registro enviado',
+        text: rawRes?.message || 'Horas registradas y pendientes de aprobación.',
         timer: 1800,
         showConfirmButton: false,
       })
     } catch (requestError) {
-      setError(requestError.message || 'No se pudo registrar el avance.')
+      setError(requestError.message || 'No se pudo registrar las horas.')
       await Swal.fire({
         icon: 'error',
         title: 'No se pudo guardar',
@@ -278,28 +328,17 @@ const HoursLog = () => {
   const columns = [
     {
       key: 'date',
-      label: 'Semana / Fecha',
+      label: 'Fecha',
       className: 'admin-cell-nowrap',
       accessor: (entry) => formatProjectDate(entry.date),
     },
     {
       key: 'projectId',
       label: 'Proyecto',
-      accessor: (entry) => projects.find((project) => project.id === entry.projectId)?.name ?? 'Proyecto asignado',
+      accessor: (entry) => entry.projectName || projects.find((project) => String(project.id) === String(entry.projectId))?.name || 'Proyecto asignado',
     },
     { key: 'task', label: 'Tarea', accessor: (entry) => entry.task },
     { key: 'hours', label: 'Horas', accessor: (entry) => `${formatNumber(entry.hours)} h` },
-    {
-      key: 'progress',
-      label: 'Avance',
-      render: (entry) => (
-        <div className="collab-progress-cell">
-          <div className="pm-progress-track"><span style={{ width: `${Math.min(100, Math.max(0, Number(entry.progress) || 0))}%` }} /></div>
-          <small>{Number(entry.progress) || 0}%</small>
-        </div>
-      ),
-      exportValue: (entry) => `${Number(entry.progress) || 0}%`,
-    },
     {
       key: 'status',
       label: 'Estado',
@@ -308,18 +347,10 @@ const HoursLog = () => {
     },
     {
       key: 'reviewNote',
-      label: 'Observaciones',
+      label: 'Descripción / Observaciones',
       render: (entry) => entry.reviewNote
         ? <span className="collab-review-note">{entry.reviewNote}</span>
         : <span className="pm-muted-cell">{entry.description}</span>,
-    },
-    {
-      key: 'evidence',
-      label: 'Evidencia',
-      render: (entry) => entry.evidenceLink
-        ? <a href={entry.evidenceLink} rel="noreferrer" target="_blank">{entry.evidenceFileName || 'Abrir evidencia'}</a>
-        : <span>{entry.evidenceFileName || '—'}</span>,
-      exportValue: (entry) => entry.evidenceFileName || entry.evidenceLink || '',
     },
   ]
 
@@ -329,19 +360,19 @@ const HoursLog = () => {
         <div>
           <span className="pm-eyebrow">REGISTRO DE TIEMPO Y AVANCES</span>
           <h1>Registro de Horas y Avances</h1>
-          <p>Documenta el trabajo realizado y envía tus avances a validación.</p>
+          <p>Documenta el trabajo realizado y envía tus horas a validación.</p>
         </div>
-        <span className="pm-status-pill"><i /> {activeProject?.name ?? 'Proyecto activo'}</span>
+        <span className="pm-status-pill"><i /> {activeProject?.name ?? activeProject?.nombre ?? 'Proyecto activo'}</span>
       </header>
 
       {error && <div className="pm-alert" role="alert">{error}</div>}
       <div className="collab-hours-layout">
         <section className="pm-panel collab-hours-form">
           <div className="collab-panel-heading">
-            <div><span className="pm-eyebrow">NUEVO REGISTRO</span><h2>Horas y avance</h2></div>
+            <div><span className="pm-eyebrow">NUEVO REGISTRO</span><h2>Horas registradas</h2></div>
             <span className="pm-count-chip"><i className="fa-solid fa-calendar-week" /> Semana actual</span>
           </div>
-          <form onSubmit={(event) => submitRecord(event, 'pending')}>
+          <form onSubmit={submitRecord}>
             <div className="collab-hours-fields">
               <label className="pm-form-field">
                 <span>Proyecto asignado</span>
@@ -360,42 +391,40 @@ const HoursLog = () => {
                 <span>Tarea / entregable</span>
                 <select aria-invalid={Boolean(errors.taskId)} name="taskId" onChange={handleChange} value={values.taskId}>
                   <option value="">Selecciona una tarea</option>
-                  {tasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
+                  {projectTasks.map((task) => <option key={task.id} value={task.id}>{task.title}</option>)}
                 </select>
                 {errors.taskId && <small className="collab-form-error">{errors.taskId}</small>}
+              </label>
+              <label className="pm-form-field">
+                <span>Fecha de trabajo</span>
+                <input
+                  name="workDate"
+                  onChange={handleChange}
+                  type="date"
+                  value={values.workDate || localDateValue(new Date())}
+                />
               </label>
               <label className="pm-form-field">
                 <span>Total de horas</span>
                 <input
                   aria-invalid={Boolean(errors.hours)}
                   max="24"
+                  min="0.25"
                   name="hours"
                   onChange={handleChange}
                   placeholder="Ej. 4.5"
-                  step="any"
+                  step="0.25"
                   type="number"
                   value={values.hours}
                 />
                 {errors.hours && <small className="collab-form-error">{errors.hours}</small>}
-                <small className="collab-form-help">Mayor que 0 y máximo 24 horas por registro.</small>
-              </label>
-              <label className="pm-form-field">
-                <span>Porcentaje de avance</span>
-                <input
-                  aria-invalid={Boolean(errors.progress)}
-                  max="100"
-                  min="0"
-                  name="progress"
-                  onChange={handleChange}
-                  type="number"
-                  value={values.progress}
-                />
-                {errors.progress && <small className="collab-form-error">{errors.progress}</small>}
+                <small className="collab-form-help">Entre 0.25 y 24 horas por registro.</small>
               </label>
               <label className="pm-form-field collab-hours-description">
                 <span>Descripción técnica del trabajo realizado</span>
                 <textarea
                   aria-invalid={Boolean(errors.description)}
+                  maxLength="1000"
                   name="description"
                   onChange={handleChange}
                   placeholder="Describe actividades, resultados y bloqueos…"
@@ -404,28 +433,8 @@ const HoursLog = () => {
                 />
                 {errors.description && <small className="collab-form-error">{errors.description}</small>}
               </label>
-              <div className="pm-form-field collab-hours-evidence">
-                <span>Evidencia opcional</span>
-                <button
-                  className="pm-secondary-button"
-                  disabled={!selectedTask}
-                  onClick={() => setIsEvidenceModalOpen(true)}
-                  type="button"
-                >
-                  <i className="fa-solid fa-paperclip" /> {values.evidenceFileName || values.evidenceLink || values.evidenceNotes ? 'Actualizar evidencia' : 'Adjuntar evidencia'}
-                </button>
-                <small className="collab-form-help">La evidencia se incluirá al enviar este registro.</small>
-              </div>
             </div>
             <div className="collab-form-actions">
-              <button
-                className="pm-secondary-button"
-                disabled={isSaving || isLoadingProjects || !projects.length}
-                onClick={(event) => submitRecord(event, 'draft')}
-                type="button"
-              >
-                <i className="fa-solid fa-floppy-disk" /> Guardar borrador
-              </button>
               <button className="pm-primary-button" disabled={isSaving || isLoadingProjects || !projects.length} type="submit">
                 <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-paper-plane'}`} />
                 {isSaving ? 'Enviando…' : 'Enviar a validación'}
@@ -436,7 +445,7 @@ const HoursLog = () => {
 
         <section className="pm-panel collab-panel">
           <div className="collab-panel-heading">
-            <div><span className="pm-eyebrow">HISTORIAL SEMANAL</span><h2>Registros de horas</h2></div>
+            <div><span className="pm-eyebrow">HISTORIAL</span><h2>Registros de horas</h2></div>
             <span className="collab-week-label">
               <strong>{formatProjectDate(weekRange.start)}</strong> – <strong>{formatProjectDate(weekRange.end)}</strong>
             </span>
@@ -445,7 +454,7 @@ const HoursLog = () => {
             <SearchInput
               label="Buscar registros de horas"
               onChange={setSearch}
-              placeholder="Proyecto, tarea u observación…"
+              placeholder="Tarea, descripción u observación…"
               value={search}
             />
             <div className="pm-toolbar-filters">
@@ -460,28 +469,16 @@ const HoursLog = () => {
             </div>
           </div>
           <DataTable
-            ariaLabel="Historial semanal de horas del colaborador"
+            ariaLabel="Historial de horas del colaborador"
             className="admin-print-target"
             columns={columns}
-            emptyMessage={isLoadingHistory ? 'Cargando registros…' : 'No hay registros para esta semana.'}
+            emptyMessage={isLoadingHistory ? 'Cargando registros…' : 'No hay registros para mostrar.'}
             rows={filteredEntries}
           />
           <div className="admin-table-footer">
-            <span>{filteredEntries.length} de {entries.length} registros de esta semana</span>
+            <span>{filteredEntries.length} de {entries.length} registros</span>
             {isLoadingHistory && <span className="admin-loading-label">Actualizando historial…</span>}
           </div>
-          <ActualizarEvidenciaModal
-            initialValue={{
-              fileName: values.evidenceFileName,
-              link: values.evidenceLink,
-              notes: values.evidenceNotes,
-              progress: values.progress,
-            }}
-            onClose={() => setIsEvidenceModalOpen(false)}
-            onSubmit={handleAttachEvidence}
-            open={isEvidenceModalOpen}
-            task={selectedTask}
-          />
         </section>
       </div>
     </section>
