@@ -88,7 +88,20 @@ const request = async (path, options = {}) => {
   const headers = new Headers(options.headers ?? {})
   headers.set('Accept', 'application/json')
 
-  if (authToken) headers.set('Authorization', `Bearer ${authToken}`)
+  let effectiveToken = authToken
+  if (!effectiveToken && typeof window !== "undefined") {
+    try {
+      const rawSession = window.localStorage.getItem("sgp_auth_session") || window.sessionStorage.getItem("sgp_auth_session")
+      if (rawSession) {
+        const parsed = JSON.parse(rawSession)
+        effectiveToken = parsed?.token ?? null
+      }
+      if (!effectiveToken) {
+        effectiveToken = window.localStorage.getItem("sgp_token") || window.localStorage.getItem("token") || null
+      }
+    } catch {}
+  }
+  if (effectiveToken) headers.set("Authorization", `Bearer ${effectiveToken}`)
 
   const requestData = options.body
   let body = options.body
