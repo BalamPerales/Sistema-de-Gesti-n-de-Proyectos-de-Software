@@ -3,8 +3,6 @@ import Swal from 'sweetalert2'
 import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { useAuth } from '../../hooks/useAuth.jsx'
-import { roleLabels, roles } from '../../constants/roles.jsx'
 import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDateTime } from '../../utils/formatters.jsx'
 
@@ -14,8 +12,27 @@ const decisionLabels = {
   pending: 'Pendiente',
 }
 
+const normalizeCancellationRequest = (item) => {
+  const rawStatus = String(item.status ?? item.estado ?? 'pending').toLowerCase()
+  const status = ['approved', 'cancelado', 'aprobada'].includes(rawStatus)
+    ? 'approved'
+    : ['rejected', 'rechazada', 'en_ejecucion'].includes(rawStatus)
+      ? 'rejected'
+      : 'pending'
+
+  return {
+    ...item,
+    id: item.id ?? item.projectId,
+    projectCode: item.projectCode ?? item.codigo ?? `#${item.id}`,
+    projectName: item.projectName ?? item.nombre ?? `Proyecto #${item.id}`,
+    requestedBy: item.requestedBy ?? item.project_manager?.nombre ?? item.projectManager?.nombre ?? 'Project Manager',
+    reason: item.reason ?? item.motivo_cancelacion ?? 'Sin motivo registrado',
+    requestedAt: item.requestedAt ?? item.updated_at ?? null,
+    status,
+  }
+}
+
 const CancellationRequests = () => {
-  const { user } = useAuth()
   const [requests, setRequests] = useState([])
   const [search, setSearch] = useState('')
   const [statusFilter, setStatusFilter] = useState('pending')
@@ -23,17 +40,13 @@ const CancellationRequests = () => {
   const [savingRequestId, setSavingRequestId] = useState('')
   const [error, setError] = useState('')
 
-  const auditActor = {
-    name: user?.name ?? 'Administrador',
-    role: roleLabels[user?.role] ?? roleLabels[roles.admin],
-  }
-
   useEffect(() => {
     let isMounted = true
     const loadRequests = async () => {
       try {
-        const result = await httpClient.get('/admin/cancellations')
-        if (isMounted) setRequests(toApiCollection(result))
+        const result = await httpClient.get('/admin/solicitudes-cancelacion')
+        const rawList = Array.isArray(result?.solicitudes) ? result.solicitudes : toApiCollection(result)
+        if (isMounted) setRequests(rawList.map(normalizeCancellationRequest))
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar las solicitudes.')
       } finally {
@@ -81,13 +94,18 @@ const CancellationRequests = () => {
     setSavingRequestId(request.id)
     setError('')
     try {
-      const updatedRequest = unwrapApiResponse(await httpClient.patch(`/admin/cancellations/${request.id}`, {
+      const response = await httpClient.patch(`/admin/proyectos/${request.id}/cancelacion`, {
+        decision: status === 'approved' ? 'aprobar' : 'rechazar',
+        comentarios_admin: result.value.trim(),
+      })
+      const payload = unwrapApiResponse(response)
+      const updatedRequest = normalizeCancellationRequest({
+        ...request,
+        ...(payload?.proyecto ?? payload ?? {}),
         status,
-        decisionReason: result.value.trim(),
-        auditActor,
-      }))
+      })
       setRequests((currentRequests) => currentRequests.map((item) => (
-        item.id === updatedRequest.id ? updatedRequest : item
+        String(item.id) === String(updatedRequest.id) ? updatedRequest : item
       )))
       await Swal.fire({
         icon: 'success',
@@ -127,7 +145,7 @@ const CancellationRequests = () => {
           <span className="admin-project-icon"><i aria-hidden="true" className="fa-solid fa-folder-minus" /></span>
           <span>
             <strong>{request.projectName}</strong>
-            <small>{request.id}</small>
+            <small>{request.projectCode ?? request.id}</small>
           </span>
         </div>
       ),

@@ -12,7 +12,8 @@ class BitacoraController extends Controller
     public function index(Request $request): JsonResponse
     {
         $query = BitacoraAuditoria::with([
-            'usuario:id,nombre,email',
+            'usuario:id,nombre,email,rol_id',
+            'usuario.rol:id,clave,nombre',
             'proyecto:id,codigo,nombre',
         ]);
 
@@ -24,6 +25,50 @@ class BitacoraController extends Controller
             $query->where('accion', 'like', '%' . $request->string('accion') . '%');
         }
 
-        return response()->json($query->latest()->paginate(25));
+        $perPage = min(max((int) $request->integer('per_page', 50), 1), 200);
+        $paginado = $query->latest('created_at')->paginate($perPage);
+
+        $paginado->getCollection()->transform(function (BitacoraAuditoria $item) {
+            $item->user = $item->usuario?->nombre ?? 'Sistema';
+            $item->role = $item->usuario?->rol?->nombre ?? 'Sistema';
+            $item->roleKey = $item->usuario?->rol?->clave ?? 'sistema';
+            $item->action = $item->motivo ? "{$item->accion} — {$item->motivo}" : $item->accion;
+            $item->project = $item->proyecto?->nombre ?? 'General';
+            $item->previousValue = $this->resumirValores($item->valores_anteriores);
+            $item->newValue = $this->resumirValores($item->valores_nuevos);
+            $item->createdAt = optional($item->created_at)->toIso8601String();
+
+            return $item;
+        });
+
+        return response()->json($paginado);
+    }
+
+    private function resumirValores(mixed $valores): ?string
+    {
+        if (empty($valores)) {
+            return null;
+        }
+
+        if (is_string($valores)) {
+            return $valores;
+        }
+
+        if (is_array($valores)) {
+            $pares = [];
+            foreach ($valores as $clave => $valor) {
+                if (in_array($clave, ['password', 'remember_token', 'updated_at', 'created_at'], true)) {
+                    continue;
+                }
+                $textoValor = is_scalar($valor) || $valor === null
+                    ? (string) ($valor ?? 'null')
+                    : json_encode($valor, JSON_UNESCAPED_UNICODE);
+                $pares[] = "{$clave}: {$textoValor}";
+            }
+
+            return $pares ? implode(', ', $pares) : null;
+        }
+
+        return json_encode($valores, JSON_UNESCAPED_UNICODE) ?: null;
     }
 }

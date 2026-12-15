@@ -6,6 +6,43 @@ import { roleLabels, roles } from '../../constants/roles.jsx'
 import { toApiCollection } from '../../utils/apiResponse.jsx'
 import { formatDateTime } from '../../utils/formatters.jsx'
 
+const stringifyAuditValue = (rawValue) => {
+  if (!rawValue) return null
+  if (typeof rawValue === 'string') return rawValue
+  if (typeof rawValue === 'object') {
+    const entries = Object.entries(rawValue)
+      .filter(([key]) => !['password', 'remember_token', 'created_at', 'updated_at'].includes(key))
+      .map(([key, value]) => `${key}: ${typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value ?? 'null')}`)
+    return entries.length > 0 ? entries.join(', ') : null
+  }
+  return String(rawValue)
+}
+
+const normalizeAuditEntry = (item) => {
+  const roleKey = String(item.usuario?.rol?.clave ?? item.roleKey ?? '').toLowerCase()
+  const mappedRoleLabel = roleKey.includes('admin')
+    ? roleLabels[roles.admin]
+    : roleKey.includes('pm') || roleKey.includes('manager')
+      ? roleLabels[roles.projectManager]
+      : roleKey.includes('colab')
+        ? roleLabels[roles.collaborator]
+        : roleKey.includes('client')
+          ? roleLabels[roles.client]
+          : item.role ?? item.usuario?.rol?.nombre ?? 'Sistema'
+
+  return {
+    ...item,
+    id: item.id,
+    user: item.user ?? item.usuario?.nombre ?? 'Sistema',
+    role: mappedRoleLabel,
+    action: item.action ?? (item.motivo ? `${item.accion} — ${item.motivo}` : item.accion ?? 'Acción'),
+    project: item.project ?? item.proyecto?.nombre ?? 'General',
+    previousValue: item.previousValue ?? stringifyAuditValue(item.valores_anteriores),
+    newValue: item.newValue ?? stringifyAuditValue(item.valores_nuevos),
+    createdAt: item.createdAt ?? item.created_at ?? null,
+  }
+}
+
 const AuditLog = () => {
   const [entries, setEntries] = useState([])
   const [search, setSearch] = useState('')
@@ -19,8 +56,8 @@ const AuditLog = () => {
     let isMounted = true
     const loadAuditLog = async () => {
       try {
-        const result = await httpClient.get('/admin/audit')
-        if (isMounted) setEntries(toApiCollection(result))
+        const result = await httpClient.get('/admin/bitacora?per_page=100')
+        if (isMounted) setEntries(toApiCollection(result).map(normalizeAuditEntry))
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudo cargar la bitácora.')
       } finally {

@@ -7,7 +7,9 @@ use App\Models\Usuario;
 use App\Services\AuditoriaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 
 class AuthController extends Controller
 {
@@ -84,8 +86,79 @@ class AuthController extends Controller
 
     public function logout(Request $request): JsonResponse
     {
-        $request->user()->currentAccessToken()->delete();
+        $request->user()?->currentAccessToken()?->delete();
 
         return response()->json(['message' => 'Sesión cerrada correctamente.']);
+    }
+
+    public function forgotPassword(Request $request): JsonResponse
+    {
+        $datos = $request->validate([
+            'email' => ['required', 'email'],
+        ]);
+
+        $email = strtolower(trim($datos['email']));
+        $usuario = Usuario::where('email', $email)->first();
+
+        if ($usuario && $usuario->estado === 'activo') {
+            $tokenPlano = Str::random(64);
+
+            DB::table('password_reset_tokens')->updateOrInsert(
+                ['email' => $usuario->email],
+                [
+                    'token'      => Hash::make($tokenPlano),
+                    'created_at' => now(),
+                ]
+            );
+
+            AuditoriaService::registrar(
+                accion: 'recuperacion_contrasena_solicitada',
+                entidad: $usuario,
+                motivo: 'Solicitud de restablecimiento de contraseña'
+            );
+        }
+
+        return response()->json([
+            'message' => 'Si la cuenta existe, se generó el token de recuperación y recibirás instrucciones para restablecer tu contraseña.',
+        ]);
+    }
+
+    public function resetPassword(Request $request): JsonResponse
+    {
+        $datos = $request->validate([
+            'email'    => ['required', 'email'],
+            'token'    => ['required', 'string'],
+            'password' => ['required', 'string', 'min:8', 'confirmed'],
+        ]);
+
+        $email = strtolower(trim($datos['email']));
+        $registro = DB::table('password_reset_tokens')->where('email', $email)->first();
+
+        if (! $registro || ! Hash::check($datos['token'], $registro->token)) {
+            return response()->json(['message' => 'El enlace o código de recuperación es inválido o ha expirado.'], 422);
+        }
+
+        if ($registro->created_at && now()->diffInMinutes($registro->created_at) > 60) {
+            DB::table('password_reset_tokens')->where('email', $email)->delete();
+
+            return response()->json(['message' => 'El enlace de recuperación ha expirado. Solicita uno nuevo.'], 422);
+        }
+
+        $usuario = Usuario::where('email', $email)->first();
+        if (! $usuario) {
+            return response()->json(['message' => 'No se encontró la cuenta asociada.'], 404);
+        }
+
+        $usuario->update(['password' => $datos['password']]);
+        $usuario->tokens()->delete();
+        DB::table('password_reset_tokens')->where('email', $email)->delete();
+
+        AuditoriaService::registrar(
+            accion: 'contrasena_restablecida',
+            entidad: $usuario,
+            motivo: 'Contraseña restablecida mediante token de recuperación'
+        );
+
+        return response()->json(['message' => 'Contraseña restablecida correctamente.']);
     }
 }

@@ -114,11 +114,12 @@ const HoursLog = () => {
   const { activeProjectId, activeProject, selectActiveProject } = useOutletContext()
   const { user } = useAuth()
   const location = useLocation()
+  const [todayDate] = useState(() => localDateValue(new Date()))
   const initialValues = {
     ...emptyHourForm,
     projectId: activeProjectId ? String(activeProjectId) : '',
     taskId: location.state?.taskId ? String(location.state.taskId) : '',
-    workDate: localDateValue(new Date()),
+    workDate: todayDate,
   }
   const { values, errors, handleChange, reset, validate } = useForm(initialValues, hourFormRules)
   const [projects, setProjects] = useState([])
@@ -401,7 +402,7 @@ const HoursLog = () => {
                   name="workDate"
                   onChange={handleChange}
                   type="date"
-                  value={values.workDate || localDateValue(new Date())}
+                  value={values.workDate || todayDate}
                 />
               </label>
               <label className="pm-form-field">

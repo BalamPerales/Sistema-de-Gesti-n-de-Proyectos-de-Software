@@ -95,10 +95,16 @@ const ClientDashboard = () => {
     () => (Array.isArray(rawProyecto.solicitudes_modificacion) ? rawProyecto.solicitudes_modificacion : []),
     [rawProyecto.solicitudes_modificacion],
   )
-  const presupuestoVigente = rawProyecto.presupuesto_vigente ?? rawProyecto.presupuestoVigente ?? {}
-  const condicionesPago = Array.isArray(presupuestoVigente.condiciones_pago)
-    ? presupuestoVigente.condiciones_pago
-    : Array.isArray(presupuestoVigente.condicionesPago) ? presupuestoVigente.condicionesPago : []
+  const presupuestoVigente = useMemo(
+    () => rawProyecto.presupuesto_vigente ?? rawProyecto.presupuestoVigente ?? {},
+    [rawProyecto.presupuestoVigente, rawProyecto.presupuesto_vigente],
+  )
+  const condicionesPago = useMemo(
+    () => (Array.isArray(presupuestoVigente.condiciones_pago)
+      ? presupuestoVigente.condiciones_pago
+      : Array.isArray(presupuestoVigente.condicionesPago) ? presupuestoVigente.condicionesPago : []),
+    [presupuestoVigente],
+  )
 
   const authorizedBudget = Number(
     presupuestoVigente.precio_total_propuesta

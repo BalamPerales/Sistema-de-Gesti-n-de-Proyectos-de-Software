@@ -27,6 +27,7 @@ class Proyecto extends Model
         'supuestos',
         'restricciones',
         'criterios_aceptacion',
+        'resumen_cierre',
         'tecnologias',
         'url_repositorio',
         'fecha_inicio_programada',

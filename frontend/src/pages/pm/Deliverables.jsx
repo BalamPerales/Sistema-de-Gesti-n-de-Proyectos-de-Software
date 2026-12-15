@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
 import { httpClient } from '../../api/httpClient.jsx'
@@ -7,7 +7,6 @@ import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
 import { CrearEditarElementoModal } from '../../components/modals/CrearEditarElementoModal.jsx'
 import { ValidarCorreccionesModal } from '../../components/modals/ValidarCorreccionesModal.jsx'
-import { useAuth } from '../../hooks/useAuth.jsx'
 import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDate } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
@@ -86,7 +85,6 @@ const normalizeDeliverable = (item) => {
 
 const Deliverables = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const { token } = useAuth()
   const isProjectClosed = ['cerrado', 'cancelado'].includes(
     String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
   )
@@ -153,14 +151,14 @@ const Deliverables = () => {
     }
   }, [activeProjectId])
 
-  const getResponsibleName = (item) => {
+  const getResponsibleName = useCallback((item) => {
     if (item.responsibleName) return item.responsibleName
     const match = members.find(
       (member) => String(member.id) === String(item.responsibleId)
         || String(member.userId) === String(item.responsibleId),
     )
     return match?.name ?? 'Sin asignar'
-  }
+  }, [members])
 
   const filteredDeliverables = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase('es-MX')
@@ -172,7 +170,7 @@ const Deliverables = () => {
           .includes(normalizedSearch)
       return matchesSearch && (statusFilter === 'all' || item.status === statusFilter)
     })
-  }, [deliverables, members, search, statusFilter])
+  }, [deliverables, getResponsibleName, search, statusFilter])
 
   const openCreateModal = () => {
     setEditingItem(null)

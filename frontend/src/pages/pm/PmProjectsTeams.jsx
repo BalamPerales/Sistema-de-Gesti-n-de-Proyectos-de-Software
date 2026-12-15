@@ -169,6 +169,7 @@ const PmProjectsTeams = () => {
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false)
   const [isInvitingClient, setIsInvitingClient] = useState(false)
   const [revokingInvitationId, setRevokingInvitationId] = useState(null)
+  const [inviteMinDate] = useState(() => new Date().toISOString().slice(0, 10))
   const [inviteForm, setInviteForm] = useState({
     selectedClientId: '',
     nombre_cliente: '',
@@ -756,7 +757,7 @@ const PmProjectsTeams = () => {
                 <label className="pm-form-field" style={{ gridColumn: '1 / -1' }}>
                   <span>Acceso vigente hasta *</span>
                   <input
-                    min={new Date().toISOString().slice(0, 10)}
+                    min={inviteMinDate}
                     onChange={(e) => setInviteForm((p) => ({ ...p, vigente_hasta: e.target.value }))}
                     required
                     type="date"

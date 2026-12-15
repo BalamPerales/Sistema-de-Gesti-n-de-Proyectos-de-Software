@@ -24,6 +24,8 @@ Route::get('/health', function () {
 });
 
 Route::post('/login', [AuthController::class, 'login']);
+Route::post('/forgot-password', [AuthController::class, 'forgotPassword']);
+Route::post('/reset-password', [AuthController::class, 'resetPassword']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
@@ -37,6 +39,7 @@ Route::middleware('auth:sanctum')->group(function () {
         Route::put('/usuarios/{usuario}', [UsuarioAdminController::class, 'update']);
         Route::patch('/usuarios/{usuario}/estado', [UsuarioAdminController::class, 'cambiarEstado']);
         Route::get('/proyectos', [ProyectoAdminController::class, 'index']);
+        Route::get('/solicitudes-cancelacion', [ProyectoAdminController::class, 'solicitudesCancelacion']);
         Route::patch('/proyectos/{proyecto}/cancelacion', [ProyectoAdminController::class, 'dictaminarCancelacion']);
         Route::get('/bitacora', [BitacoraController::class, 'index']);
     });

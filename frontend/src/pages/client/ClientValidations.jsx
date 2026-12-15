@@ -101,34 +101,60 @@ const ClientValidations = () => {
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false)
   const [error, setError] = useState('')
 
+  const fetchValidationsData = useCallback(async (projectId) => {
+    const data = unwrapApiResponse(await httpClient.get(
+      `/cliente/proyectos/${encodeURIComponent(projectId)}`,
+    ))
+    const proyecto = data?.proyecto ?? data ?? {}
+    const rawDeliverables = Array.isArray(proyecto.entregables) ? proyecto.entregables : []
+    const rawModifications = Array.isArray(proyecto.solicitudes_modificacion)
+      ? proyecto.solicitudes_modificacion
+      : []
+
+    return {
+      deliverables: rawDeliverables.map(mapDeliverableFromBackend),
+      modifications: rawModifications.map(mapModificationFromBackend),
+    }
+  }, [])
+
   const loadValidations = useCallback(async () => {
     if (!activeProjectId) return
     setIsLoading(true)
     setError('')
     try {
-      const data = unwrapApiResponse(await httpClient.get(
-        `/cliente/proyectos/${encodeURIComponent(activeProjectId)}`,
-      ))
-      const proyecto = data?.proyecto ?? data ?? {}
-      const rawDeliverables = Array.isArray(proyecto.entregables) ? proyecto.entregables : []
-      const rawModifications = Array.isArray(proyecto.solicitudes_modificacion)
-        ? proyecto.solicitudes_modificacion
-        : []
-
-      setDeliverables(rawDeliverables.map(mapDeliverableFromBackend))
-      setModifications(rawModifications.map(mapModificationFromBackend))
+      const next = await fetchValidationsData(activeProjectId)
+      setDeliverables(next.deliverables)
+      setModifications(next.modifications)
     } catch (requestError) {
       setError(requestError.message || 'No se pudieron cargar las validaciones del proyecto.')
     } finally {
       setIsLoading(false)
     }
-  }, [activeProjectId])
+  }, [activeProjectId, fetchValidationsData])
 
   useEffect(() => {
     if (!activeProjectId) return undefined
-    loadValidations()
-    return undefined
-  }, [activeProjectId, loadValidations])
+    let isMounted = true
+
+    const syncValidations = async () => {
+      setError('')
+      try {
+        const next = await fetchValidationsData(activeProjectId)
+        if (!isMounted) return
+        setDeliverables(next.deliverables)
+        setModifications(next.modifications)
+      } catch (requestError) {
+        if (isMounted) setError(requestError.message || 'No se pudieron cargar las validaciones del proyecto.')
+      } finally {
+        if (isMounted) setIsLoading(false)
+      }
+    }
+
+    syncValidations()
+    return () => {
+      isMounted = false
+    }
+  }, [activeProjectId, fetchValidationsData])
 
   const filteredDeliverables = useMemo(() => {
     const query = values.search.trim().toLocaleLowerCase('es-MX')

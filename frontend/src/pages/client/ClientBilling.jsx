@@ -70,7 +70,7 @@ const ClientBilling = () => {
   const { values, setFieldValue } = useForm(clientBillingFilters)
   const [statusFilter, setStatusFilter] = useState('all')
   const [projectPayload, setProjectPayload] = useState(null)
-  const [paidOverrideIds, setPaidOverrideIds] = useState([])
+  const [paidDatesById, setPaidDatesById] = useState({})
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isDownloadingId, setIsDownloadingId] = useState('')
   const [error, setError] = useState('')
@@ -99,11 +99,17 @@ const ClientBilling = () => {
     }
   }, [activeProjectId])
 
-  const rawProyecto = projectPayload?.proyecto ?? {}
-  const presupuestoVigente = rawProyecto.presupuesto_vigente ?? rawProyecto.presupuestoVigente ?? {}
+  const rawProyecto = useMemo(
+    () => projectPayload?.proyecto ?? {},
+    [projectPayload],
+  )
+  const presupuestoVigente = useMemo(
+    () => rawProyecto.presupuesto_vigente ?? rawProyecto.presupuestoVigente ?? {},
+    [rawProyecto],
+  )
   const deliverables = useMemo(
     () => (Array.isArray(rawProyecto.entregables) ? rawProyecto.entregables : []),
-    [rawProyecto.entregables],
+    [rawProyecto],
   )
 
   const invoices = useMemo(() => {
@@ -114,8 +120,8 @@ const ClientBilling = () => {
     if (condiciones.length > 0) {
       return condiciones.map((cond, idx) => {
         const mapped = mapCondicionToInvoice(cond, idx, presupuestoVigente, rawProyecto)
-        if (paidOverrideIds.includes(mapped.id)) {
-          return { ...mapped, status: 'paid', paidAt: new Date().toISOString().slice(0, 10) }
+        if (paidDatesById[mapped.id]) {
+          return { ...mapped, status: 'paid', paidAt: paidDatesById[mapped.id] }
         }
         return mapped
       })
@@ -131,14 +137,14 @@ const ClientBilling = () => {
       concept: `Propuesta económica vigente (${presupuestoVigente.version ?? 'v1'})`,
       issuedAt: presupuestoVigente.created_at ?? rawProyecto.fecha_inicio_programada,
       dueAt: rawProyecto.fecha_fin_programada,
-      paidAt: paidOverrideIds.includes(id) ? new Date().toISOString().slice(0, 10) : null,
+      paidAt: paidDatesById[id] ?? null,
       subtotalMxn: subtotal,
       taxMxn: tax,
       totalMxn: total,
-      status: paidOverrideIds.includes(id) ? 'paid' : 'pending',
+      status: paidDatesById[id] ? 'paid' : 'pending',
       paymentReference: `REC-${rawProyecto.codigo ?? rawProyecto.id}-01`,
     }]
-  }, [paidOverrideIds, presupuestoVigente, rawProyecto])
+  }, [paidDatesById, presupuestoVigente, rawProyecto])
 
   const filteredInvoices = useMemo(() => {
     const query = values.search.trim().toLocaleLowerCase('es-MX')
@@ -177,7 +183,8 @@ const ClientBilling = () => {
     })
     if (!confirmation.isConfirmed) return
 
-    setPaidOverrideIds((current) => [...new Set([...current, invoice.id])])
+    const paidDate = new Date().toISOString().slice(0, 10)
+    setPaidDatesById((current) => ({ ...current, [invoice.id]: paidDate }))
     await Swal.fire({
       icon: 'success',
       title: 'Pago registrado',

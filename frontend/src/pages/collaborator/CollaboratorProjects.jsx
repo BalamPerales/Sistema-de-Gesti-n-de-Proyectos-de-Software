@@ -99,7 +99,8 @@ const CollaboratorProjects = () => {
   const requestedTaskId = location.state?.taskId ?? ''
   const [projects, setProjects] = useState([])
   const [tasks, setTasks] = useState([])
-  const [projectFilter, setProjectFilter] = useState(activeProjectId ? String(activeProjectId) : 'all')
+  const [projectFilterOverride, setProjectFilterOverride] = useState(null)
+  const projectFilter = projectFilterOverride ?? (activeProjectId ? String(activeProjectId) : 'all')
   const [statusFilter, setStatusFilter] = useState('all')
   const [search, setSearch] = useState('')
   const [selectedTaskId, setSelectedTaskId] = useState(requestedTaskId)
@@ -107,12 +108,6 @@ const CollaboratorProjects = () => {
   const [isLoading, setIsLoading] = useState(true)
   const [isSaving, setIsSaving] = useState(false)
   const [error, setError] = useState('')
-
-  useEffect(() => {
-    if (activeProjectId) {
-      setProjectFilter(String(activeProjectId))
-    }
-  }, [activeProjectId])
 
   useEffect(() => {
     let isMounted = true
@@ -326,7 +321,7 @@ const CollaboratorProjects = () => {
         <div className="collab-filter-row">
           <label className="collab-project-filter">
             <span>Proyecto asignado</span>
-            <select onChange={(event) => setProjectFilter(event.target.value)} value={projectFilter}>
+            <select onChange={(event) => setProjectFilterOverride(event.target.value)} value={projectFilter}>
               <option value="all">Todos mis proyectos</option>
               {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
             </select>

@@ -145,14 +145,30 @@ class PmProyectoController extends Controller
             'objetivo'                => ['nullable', 'string'],
             'nombre_cliente'          => ['sometimes', 'string', 'max:150'],
             'organizacion_cliente'    => ['nullable', 'string', 'max:150'],
-            'estado'                  => ['sometimes', 'in:planeacion,en_ejecucion,en_proceso,en_revision,en_pausa,cerrado'],
+            'estado'                  => ['sometimes', 'in:planeacion,en_ejecucion,en_proceso,en_revision,en_pausa,pausado,en_cierre,cerrado'],
             'prioridad'               => ['sometimes', 'in:baja,media,alta,critica'],
             'fecha_inicio_programada' => ['nullable', 'date'],
             'fecha_fin_programada'    => ['nullable', 'date'],
             'fecha_inicio_real'       => ['nullable', 'date'],
             'fecha_fin_real'          => ['nullable', 'date'],
+            'fecha_cierre_real'       => ['nullable', 'date'],
             'criterios_aceptacion'    => ['nullable', 'string'],
+            'resumen_cierre'          => ['nullable', 'string'],
         ]);
+
+        if (! empty($datos['fecha_cierre_real']) && empty($datos['fecha_fin_real'])) {
+            $datos['fecha_fin_real'] = $datos['fecha_cierre_real'];
+        }
+        unset($datos['fecha_cierre_real']);
+
+        if (isset($datos['estado'])) {
+            $datos['estado'] = match ($datos['estado']) {
+                'en_proceso'  => 'en_ejecucion',
+                'en_pausa'    => 'pausado',
+                'en_revision' => 'en_cierre',
+                default       => $datos['estado'],
+            };
+        }
 
         $anteriores = $proyecto->only(array_keys($datos));
         $proyecto->update($datos);

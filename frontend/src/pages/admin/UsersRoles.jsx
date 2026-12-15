@@ -20,6 +20,7 @@ const emptyUserForm = {
 const statusLabels = {
   active: 'Activo',
   inactive: 'Inactivo',
+  suspended: 'Suspendido',
 }
 
 const defaultRoleToBackendId = {
@@ -41,9 +42,11 @@ const backendRoleToFrontend = (rawUser) => {
 
 const normalizeUser = (rawUser) => {
   const rawStatus = String(rawUser.estado ?? rawUser.status ?? 'activo').toLowerCase()
-  const status = rawStatus === 'inactivo' || rawStatus === 'inactive' || rawStatus === 'suspendido'
-    ? 'inactive'
-    : 'active'
+  const status = rawStatus === 'suspendido' || rawStatus === 'suspended'
+    ? 'suspended'
+    : rawStatus === 'inactivo' || rawStatus === 'inactive'
+      ? 'inactive'
+      : 'active'
 
   return {
     ...rawUser,
@@ -185,11 +188,21 @@ const UsersRoles = () => {
 
     setIsSaving(true)
     setError('')
-    const backendEstado = values.status === 'inactive' ? 'inactivo' : 'activo'
+    const backendEstado = values.status === 'suspended'
+      ? 'suspendido'
+      : values.status === 'inactive'
+        ? 'inactivo'
+        : 'activo'
+    const resolvedRoleId = roleIdLookup[values.role] ?? defaultRoleToBackendId[values.role]
+    if (!resolvedRoleId) {
+      setIsSaving(false)
+      setError('Selecciona un rol válido para el usuario.')
+      return
+    }
     const payload = {
       nombre: values.name.trim(),
       email: values.email.trim().toLowerCase(),
-      rol_id: roleIdLookup[values.role] ?? defaultRoleToBackendId[values.role] ?? 3,
+      rol_id: resolvedRoleId,
       estado: backendEstado,
       ...(values.password?.trim() ? { password: values.password.trim() } : {}),
       motivo: editingUser
@@ -381,6 +394,7 @@ const UsersRoles = () => {
                 <option value="all">Todos los estados</option>
                 <option value="active">Activo</option>
                 <option value="inactive">Inactivo</option>
+                <option value="suspended">Suspendido</option>
               </select>
             </label>
           </div>
@@ -461,6 +475,7 @@ const UsersRoles = () => {
                   <select name="status" onChange={handleChange} value={values.status}>
                     <option value="active">Activo</option>
                     <option value="inactive">Inactivo</option>
+                    <option value="suspended">Suspendido</option>
                   </select>
                 </label>
               </div>

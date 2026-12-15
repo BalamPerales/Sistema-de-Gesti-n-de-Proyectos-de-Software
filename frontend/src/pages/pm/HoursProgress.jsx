@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
 import { httpClient } from '../../api/httpClient.jsx'
@@ -114,11 +114,11 @@ const HoursProgress = () => {
     }
   }, [activeProjectId, token])
 
-  const resolveMemberName = (entry) => {
+  const resolveMemberName = useCallback((entry) => {
     if (entry.memberName) return entry.memberName
     const match = members.find((item) => String(item.id) === String(entry.memberId))
     return match?.name ?? 'Sin asignar'
-  }
+  }, [members])
 
   const filteredEntries = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase('es-MX')
@@ -128,7 +128,7 @@ const HoursProgress = () => {
         || `${member} ${entry.task} ${entry.note}`.toLocaleLowerCase('es-MX').includes(normalizedSearch)
       return matchesSearch && (statusFilter === 'all' || entry.status === statusFilter)
     })
-  }, [entries, members, search, statusFilter])
+  }, [entries, resolveMemberName, search, statusFilter])
 
   const handleReview = async (entry, status) => {
     if (isProjectClosed) {

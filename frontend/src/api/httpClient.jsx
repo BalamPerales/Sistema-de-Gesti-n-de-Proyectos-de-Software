@@ -23,6 +23,8 @@ const fallbackResponses = {
   ],
 }
 
+const AUTH_STORAGE_KEY = 'sgp-auth-session'
+
 let authToken = null
 
 const getApiPath = (path) => {
@@ -42,7 +44,12 @@ const readResponse = async (response) => {
   }
 }
 
+const isDevDemoFallbackEnabled = () => (
+  import.meta.env.DEV && String(import.meta.env.VITE_ENABLE_DEMO_FALLBACK ?? '').toLowerCase() === 'true'
+)
+
 const getFallback = (method, path) => {
+  if (!isDevDemoFallbackEnabled()) return null
   const fallback = fallbackResponses[`${method} ${path}`]
   if (fallback === undefined) return null
 
@@ -51,7 +58,7 @@ const getFallback = (method, path) => {
 }
 
 const getRequestFallback = (method, path, body) => {
-  if (import.meta.env.DEV) {
+  if (isDevDemoFallbackEnabled()) {
     const adminResult = handleAdminFallback(method, path, body)
     if (adminResult.handled) {
       console.warn(`[httpClient] API no disponible; usando datos demo para ${method} ${path}.`)
@@ -89,19 +96,19 @@ const request = async (path, options = {}) => {
   headers.set('Accept', 'application/json')
 
   let effectiveToken = authToken
-  if (!effectiveToken && typeof window !== "undefined") {
+  if (!effectiveToken && typeof window !== 'undefined') {
     try {
-      const rawSession = window.localStorage.getItem("sgp_auth_session") || window.sessionStorage.getItem("sgp_auth_session")
+      const rawSession = window.localStorage.getItem(AUTH_STORAGE_KEY)
+        || window.sessionStorage.getItem(AUTH_STORAGE_KEY)
       if (rawSession) {
         const parsed = JSON.parse(rawSession)
         effectiveToken = parsed?.token ?? null
       }
-      if (!effectiveToken) {
-        effectiveToken = window.localStorage.getItem("sgp_token") || window.localStorage.getItem("token") || null
-      }
-    } catch {}
+    } catch {
+      effectiveToken = null
+    }
   }
-  if (effectiveToken) headers.set("Authorization", `Bearer ${effectiveToken}`)
+  if (effectiveToken) headers.set('Authorization', `Bearer ${effectiveToken}`)
 
   const requestData = options.body
   let body = options.body

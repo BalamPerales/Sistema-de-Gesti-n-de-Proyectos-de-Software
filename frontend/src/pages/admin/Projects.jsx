@@ -6,6 +6,41 @@ import { useCurrency } from '../../hooks/useCurrency.jsx'
 import { toApiCollection } from '../../utils/apiResponse.jsx'
 import { formatDate } from '../../utils/formatters.jsx'
 
+const statusLabels = {
+  planeacion: 'Planeación',
+  en_ejecucion: 'En ejecución',
+  pausado: 'En pausa',
+  en_cierre: 'En cierre',
+  cancelacion_solicitada: 'Cancelación solicitada',
+  cerrado: 'Cerrado',
+  cancelado: 'Cancelado',
+}
+
+const normalizeProject = (project) => {
+  const rawState = String(project.estado ?? project.status ?? 'planeacion').toLowerCase()
+  const label = statusLabels[rawState] ?? project.status ?? project.estado ?? 'En ejecución'
+  const budget = Number(
+    project.budget
+    ?? project.presupuesto_vigente?.precio_total_propuesta
+    ?? project.presupuesto_vigente?.costo_total_estimado
+    ?? project.presupuestoVigente?.precio_total_propuesta
+    ?? 0,
+  ) || 0
+
+  return {
+    ...project,
+    id: project.id,
+    code: project.codigo ?? project.code ?? `#${project.id}`,
+    name: project.nombre ?? project.name ?? `Proyecto #${project.id}`,
+    manager: project.project_manager?.nombre ?? project.projectManager?.nombre ?? project.manager ?? 'Sin asignar',
+    status: label,
+    statusSlug: rawState.replaceAll('_', '-').replaceAll(' ', '-'),
+    progress: Number(project.avance_general_validado ?? project.progress ?? 0) || 0,
+    budget,
+    updatedAt: project.updated_at ?? project.updatedAt ?? null,
+  }
+}
+
 const Projects = () => {
   const { formatCurrency } = useCurrency()
   const [projects, setProjects] = useState([])
@@ -19,8 +54,8 @@ const Projects = () => {
     let isMounted = true
     const loadProjects = async () => {
       try {
-        const result = await httpClient.get('/admin/projects')
-        if (isMounted) setProjects(toApiCollection(result))
+        const result = await httpClient.get('/admin/proyectos?per_page=100')
+        if (isMounted) setProjects(toApiCollection(result).map(normalizeProject))
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar los proyectos.')
       } finally {
@@ -57,7 +92,7 @@ const Projects = () => {
           <span className="admin-project-icon"><i aria-hidden="true" className="fa-solid fa-diagram-project" /></span>
           <span>
             <strong>{project.name}</strong>
-            <small>{project.id}</small>
+            <small>{project.code}</small>
           </span>
         </div>
       ),
@@ -67,7 +102,11 @@ const Projects = () => {
     {
       key: 'status',
       label: 'Estado',
-      render: (project) => <span className={`admin-project-status admin-project-status--${project.status.toLowerCase().replaceAll(' ', '-')}`}>{project.status}</span>,
+      render: (project) => (
+        <span className={`admin-project-status admin-project-status--${project.statusSlug ?? String(project.status ?? '').toLowerCase().replaceAll(' ', '-')}`}>
+          {project.status}
+        </span>
+      ),
       exportValue: (project) => project.status,
     },
     {

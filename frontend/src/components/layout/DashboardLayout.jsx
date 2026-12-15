@@ -38,11 +38,27 @@ const navigationByRole = {
   ],
 }
 
+const projectStatusLabels = {
+  planeacion: 'Planeación',
+  en_ejecucion: 'En ejecución',
+  pausado: 'En pausa',
+  en_cierre: 'En cierre',
+  cancelacion_solicitada: 'Cancelación solicitada',
+  cerrado: 'Cerrado',
+  cancelado: 'Cancelado',
+}
+
+const formatProjectStatus = (rawStatus) => {
+  const key = String(rawStatus ?? '').toLowerCase()
+  return projectStatusLabels[key] ?? rawStatus ?? 'En ejecución'
+}
+
 const normalizeProject = (project) => ({
   ...project,
   id: project.id,
   name: project.name ?? project.nombre ?? `Proyecto #${project.id}`,
-  status: project.status ?? project.estado ?? 'En Curso',
+  status: project.estado ?? project.status ?? 'en_ejecucion',
+  statusLabel: formatProjectStatus(project.estado ?? project.status),
 })
 
 const DashboardLayout = () => {
@@ -50,7 +66,6 @@ const DashboardLayout = () => {
   const { currency, currencies, currencyNames, setCurrency } = useCurrency()
   const navigate = useNavigate()
   const [isSidebarOpen, setIsSidebarOpen] = useState(false)
-  const [activeProject, setActiveProject] = useState('Plataforma SGP')
   const [accessibleProjects, setAccessibleProjects] = useState([])
   const [activeProjectId, setActiveProjectId] = useState(() => (
     window.sessionStorage.getItem('sgp-active-project-id') ?? ''
@@ -58,7 +73,6 @@ const DashboardLayout = () => {
   const [projectLoadError, setProjectLoadError] = useState('')
   const role = user?.role
   const navigation = navigationByRole[role] ?? []
-  const hasProjectContext = [roles.projectManager, roles.collaborator, roles.client].includes(role)
   const isProjectBackedRole = [roles.projectManager, roles.collaborator, roles.client].includes(role)
   const selectedProject = accessibleProjects.find((project) => String(project.id) === String(activeProjectId))
 
@@ -67,34 +81,36 @@ const DashboardLayout = () => {
       return toApiCollection(await httpClient.get('/pm/proyectos')).map(normalizeProject)
     }
     if (role === roles.collaborator) {
-      const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-      return toApiCollection(await httpClient.get(`/colaborador/proyectos?userId=${userId}`)).map(normalizeProject)
+      return toApiCollection(await httpClient.get('/colaborador/proyectos')).map(normalizeProject)
     }
     if (role === roles.client) {
-      const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-      return toApiCollection(await httpClient.get(`/cliente/proyectos?userId=${userId}`)).map(normalizeProject)
+      return toApiCollection(await httpClient.get('/cliente/proyectos')).map(normalizeProject)
     }
     return []
-  }, [role, user?.email, user?.id])
+  }, [role])
+
+  const syncProjectList = useCallback((projectList) => {
+    setProjectLoadError('')
+    setAccessibleProjects(projectList)
+    const storedId = window.sessionStorage.getItem('sgp-active-project-id')
+    const selectedId = projectList.some((project) => String(project.id) === String(storedId))
+      ? storedId
+      : projectList[0]?.id ?? ''
+    setActiveProjectId(String(selectedId))
+    if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', String(selectedId))
+    else window.sessionStorage.removeItem('sgp-active-project-id')
+  }, [])
 
   const refreshProjects = useCallback(async () => {
     if (!isProjectBackedRole) return
     try {
       const projectList = await getAccessibleProjects()
-      setProjectLoadError('')
-      setAccessibleProjects(projectList)
-      const storedId = window.sessionStorage.getItem('sgp-active-project-id')
-      const selectedId = projectList.some((project) => String(project.id) === String(storedId))
-        ? storedId
-        : projectList[0]?.id ?? ''
-      setActiveProjectId(String(selectedId))
-      if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', String(selectedId))
-      else window.sessionStorage.removeItem('sgp-active-project-id')
+      syncProjectList(projectList)
     } catch (requestError) {
       setProjectLoadError(requestError.message || 'No se pudieron cargar los proyectos.')
       throw requestError
     }
-  }, [getAccessibleProjects, isProjectBackedRole])
+  }, [getAccessibleProjects, isProjectBackedRole, syncProjectList])
 
   useEffect(() => {
     if (!isProjectBackedRole) return undefined
@@ -103,16 +119,7 @@ const DashboardLayout = () => {
     const loadProjects = async () => {
       try {
         const projectList = await getAccessibleProjects()
-        if (!isMounted) return
-        setProjectLoadError('')
-        setAccessibleProjects(projectList)
-        const storedId = window.sessionStorage.getItem('sgp-active-project-id')
-        const selectedId = projectList.some((project) => String(project.id) === String(storedId))
-          ? storedId
-          : projectList[0]?.id ?? ''
-        setActiveProjectId(String(selectedId))
-        if (selectedId) window.sessionStorage.setItem('sgp-active-project-id', String(selectedId))
-        else window.sessionStorage.removeItem('sgp-active-project-id')
+        if (isMounted) syncProjectList(projectList)
       } catch (requestError) {
         if (isMounted) setProjectLoadError(requestError.message || 'No se pudieron cargar los proyectos.')
       }
@@ -123,10 +130,10 @@ const DashboardLayout = () => {
     return () => {
       isMounted = false
     }
-  }, [getAccessibleProjects, isProjectBackedRole])
+  }, [getAccessibleProjects, isProjectBackedRole, syncProjectList])
 
-  const handleLogout = () => {
-    logout()
+  const handleLogout = async () => {
+    await logout()
     navigate('/login', { replace: true })
   }
 
@@ -139,8 +146,7 @@ const DashboardLayout = () => {
   }
 
   const handleProjectChange = (event) => {
-    if (isProjectBackedRole) return selectActiveProject(event.target.value)
-    setActiveProject(event.target.value)
+    selectActiveProject(event.target.value)
   }
 
   return (
@@ -218,28 +224,26 @@ const DashboardLayout = () => {
               <span className="breadcrumb-divider">/</span>
               <strong>{roleLabels[role] ?? 'Panel'}</strong>
             </div>
-            {hasProjectContext && (
+            {isProjectBackedRole && (
               <div className="project-context">
                 <label className="project-header-control">
                   <span>PROYECTO ACTIVO</span>
                   <select
                     aria-label="Seleccionar proyecto activo"
-                    disabled={isProjectBackedRole && !accessibleProjects.length}
+                    disabled={!accessibleProjects.length}
                     onChange={handleProjectChange}
-                    value={isProjectBackedRole ? activeProjectId : activeProject}
+                    value={activeProjectId}
                   >
-                    {isProjectBackedRole
-                      ? accessibleProjects.length
-                        ? accessibleProjects.map((project) => (
-                          <option key={project.id} value={project.id}>{project.name}</option>
-                        ))
-                        : <option value="">Sin proyectos asignados</option>
-                      : <option>{activeProject}</option>}
+                    {accessibleProjects.length
+                      ? accessibleProjects.map((project) => (
+                        <option key={project.id} value={project.id}>{project.name}</option>
+                      ))
+                      : <option value="">Sin proyectos asignados</option>}
                   </select>
                 </label>
-                {isProjectBackedRole && projectLoadError
+                {projectLoadError
                   ? <span className="project-load-error" role="alert">{projectLoadError}</span>
-                  : <span className="project-status"><i /> {selectedProject?.status ?? 'En Curso'}</span>}
+                  : <span className="project-status"><i /> {selectedProject?.statusLabel ?? formatProjectStatus(selectedProject?.status)}</span>}
               </div>
             )}
           </div>
@@ -269,7 +273,7 @@ const DashboardLayout = () => {
 
         <main className="workspace-content">
           <Outlet
-            context={hasProjectContext
+            context={isProjectBackedRole
               ? {
                 activeProjectId,
                 activeProject: selectedProject,

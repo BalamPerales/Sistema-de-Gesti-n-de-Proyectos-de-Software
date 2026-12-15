@@ -3,26 +3,42 @@ import { BrowserRouter, Navigate, Outlet, Route, Routes } from 'react-router-dom
 import { useAuth } from '../hooks/useAuth.jsx'
 import { getRoleHomePath, roles } from '../constants/roles.jsx'
 import { DashboardLayout } from '../components/layout/DashboardLayout.jsx'
-import { ForgotPassword } from '../pages/auth/ForgotPassword.jsx'
 import { Login } from '../pages/auth/Login.jsx'
 import { ModulePlaceholder } from '../pages/shared/ModulePlaceholder.jsx'
 import { ProtectedRoute } from './ProtectedRoute.jsx'
-import { AdminDashboard } from '../pages/admin/AdminDashboard.jsx'
-import { UsersRoles } from '../pages/admin/UsersRoles.jsx'
-import { Projects } from '../pages/admin/Projects.jsx'
-import { CancellationRequests } from '../pages/admin/CancellationRequests.jsx'
-import { AuditLog } from '../pages/admin/AuditLog.jsx'
-import { PmDashboard } from '../pages/pm/PmDashboard.jsx'
-import { PmProjectsTeams } from '../pages/pm/PmProjectsTeams.jsx'
-import { Deliverables } from '../pages/pm/Deliverables.jsx'
-import { HoursProgress } from '../pages/pm/HoursProgress.jsx'
-import { EconomySimulator } from '../pages/pm/EconomySimulator.jsx'
-import { Modifications } from '../pages/pm/Modifications.jsx'
-import { TechnicalSheetReports } from '../pages/pm/TechnicalSheetReports.jsx'
-import { CollaboratorDashboard } from '../pages/collaborator/CollaboratorDashboard.jsx'
-import { CollaboratorProjects } from '../pages/collaborator/CollaboratorProjects.jsx'
-import { HoursLog } from '../pages/collaborator/HoursLog.jsx'
 
+const ForgotPassword = lazy(() => import('../pages/auth/ForgotPassword.jsx')
+  .then((module) => ({ default: module.ForgotPassword })))
+const AdminDashboard = lazy(() => import('../pages/admin/AdminDashboard.jsx')
+  .then((module) => ({ default: module.AdminDashboard })))
+const UsersRoles = lazy(() => import('../pages/admin/UsersRoles.jsx')
+  .then((module) => ({ default: module.UsersRoles })))
+const Projects = lazy(() => import('../pages/admin/Projects.jsx')
+  .then((module) => ({ default: module.Projects })))
+const CancellationRequests = lazy(() => import('../pages/admin/CancellationRequests.jsx')
+  .then((module) => ({ default: module.CancellationRequests })))
+const AuditLog = lazy(() => import('../pages/admin/AuditLog.jsx')
+  .then((module) => ({ default: module.AuditLog })))
+const PmDashboard = lazy(() => import('../pages/pm/PmDashboard.jsx')
+  .then((module) => ({ default: module.PmDashboard })))
+const PmProjectsTeams = lazy(() => import('../pages/pm/PmProjectsTeams.jsx')
+  .then((module) => ({ default: module.PmProjectsTeams })))
+const Deliverables = lazy(() => import('../pages/pm/Deliverables.jsx')
+  .then((module) => ({ default: module.Deliverables })))
+const HoursProgress = lazy(() => import('../pages/pm/HoursProgress.jsx')
+  .then((module) => ({ default: module.HoursProgress })))
+const EconomySimulator = lazy(() => import('../pages/pm/EconomySimulator.jsx')
+  .then((module) => ({ default: module.EconomySimulator })))
+const Modifications = lazy(() => import('../pages/pm/Modifications.jsx')
+  .then((module) => ({ default: module.Modifications })))
+const TechnicalSheetReports = lazy(() => import('../pages/pm/TechnicalSheetReports.jsx')
+  .then((module) => ({ default: module.TechnicalSheetReports })))
+const CollaboratorDashboard = lazy(() => import('../pages/collaborator/CollaboratorDashboard.jsx')
+  .then((module) => ({ default: module.CollaboratorDashboard })))
+const CollaboratorProjects = lazy(() => import('../pages/collaborator/CollaboratorProjects.jsx')
+  .then((module) => ({ default: module.CollaboratorProjects })))
+const HoursLog = lazy(() => import('../pages/collaborator/HoursLog.jsx')
+  .then((module) => ({ default: module.HoursLog })))
 const ClientDashboard = lazy(() => import('../pages/client/ClientDashboard.jsx')
   .then((module) => ({ default: module.ClientDashboard })))
 const ClientValidations = lazy(() => import('../pages/client/ClientValidations.jsx')

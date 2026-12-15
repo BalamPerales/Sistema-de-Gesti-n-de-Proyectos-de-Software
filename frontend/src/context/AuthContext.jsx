@@ -1,10 +1,18 @@
 import { useEffect, useState } from 'react'
 import { httpClient, setAuthToken } from '../api/httpClient.jsx'
-import { normalizeRole, roleLabels, roles } from '../constants/roles.jsx'
-import { AuthContext } from './authContext.jsx'
+import { normalizeRole } from '../constants/roles.jsx'
+import { AuthContext } from './authContextObject.jsx'
+
+const AUTH_STORAGE_KEY = 'sgp-auth-session'
+
+const clearStoredSession = () => {
+  window.localStorage.removeItem(AUTH_STORAGE_KEY)
+  window.sessionStorage.removeItem(AUTH_STORAGE_KEY)
+}
 
 const readStoredSession = () => {
-  const rawSession = window.sessionStorage.getItem('sgp-auth-session')
+  const rawSession = window.localStorage.getItem(AUTH_STORAGE_KEY)
+    || window.sessionStorage.getItem(AUTH_STORAGE_KEY)
   if (!rawSession) return { user: null, token: null }
 
   let storedSession
@@ -13,12 +21,12 @@ const readStoredSession = () => {
   } catch (error) {
     if (!(error instanceof SyntaxError)) throw error
     console.warn('[AuthContext] La sesión guardada no es válida; se iniciará una sesión nueva.')
-    window.sessionStorage.removeItem('sgp-auth-session')
+    clearStoredSession()
     return { user: null, token: null }
   }
 
-  if (!storedSession?.user || !normalizeRole(storedSession.user.role)) {
-    window.sessionStorage.removeItem('sgp-auth-session')
+  if (!storedSession?.user || !normalizeRole(storedSession.user.role) || !storedSession?.token) {
+    clearStoredSession()
     setAuthToken(null)
     return { user: null, token: null }
   }
@@ -27,14 +35,6 @@ const readStoredSession = () => {
   return storedSession
 }
 
-const isEmail = (value) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)
-
-const isUnavailableAuthError = (error) => (
-  error instanceof TypeError
-  || error?.status === 404
-  || (Number.isInteger(error?.status) && error.status >= 500)
-)
-
 const AuthProvider = ({ children }) => {
   const [session, setSession] = useState(readStoredSession)
   const [isLoading, setIsLoading] = useState(false)
@@ -42,10 +42,12 @@ const AuthProvider = ({ children }) => {
   useEffect(() => {
     setAuthToken(session.token)
 
-    if (session.user) {
-      window.sessionStorage.setItem('sgp-auth-session', JSON.stringify(session))
+    if (session.user && session.token) {
+      const serialized = JSON.stringify(session)
+      window.localStorage.setItem(AUTH_STORAGE_KEY, serialized)
+      window.sessionStorage.setItem(AUTH_STORAGE_KEY, serialized)
     } else {
-      window.sessionStorage.removeItem('sgp-auth-session')
+      clearStoredSession()
     }
   }, [session])
 
@@ -53,8 +55,8 @@ const AuthProvider = ({ children }) => {
     const accountRole = account?.role ?? account?.rol
     const normalizedRole = normalizeRole(accountRole)
 
-    if (!account || !normalizedRole) {
-      throw new Error('La respuesta de autenticación no contiene un usuario con un rol válido.')
+    if (!account || !normalizedRole || !token) {
+      throw new Error('La respuesta de autenticación no contiene un usuario o token válido.')
     }
 
     const normalizedUser = {
@@ -72,25 +74,12 @@ const AuthProvider = ({ children }) => {
     setIsLoading(true)
 
     try {
-      let response
-
-      try {
-        response = await httpClient.post('/login', { email, username: email, password })
-      } catch (error) {
-        if (import.meta.env.DEV && isUnavailableAuthError(error)) {
-          return loginWithDevelopmentFallback(email)
-        }
-
-        throw error
-      }
-
+      const response = await httpClient.post('/login', { email: email.trim(), password })
       const payload = response?.data ?? response
       const account = payload?.user ?? payload?.usuario
 
-      if (!account && payload?.message) throw new Error(payload.message)
-
-      if (!account && import.meta.env.DEV && !payload?.message) {
-        return loginWithDevelopmentFallback(email)
+      if (!account && payload?.message) {
+        throw new Error(payload.message)
       }
 
       return saveSession(account, payload?.token ?? payload?.access_token)
@@ -99,36 +88,20 @@ const AuthProvider = ({ children }) => {
     }
   }
 
-  const loginWithDevelopmentFallback = (email) => {
-    const normalizedEmail = String(email ?? '').trim().toLowerCase()
-
-    if (!isEmail(normalizedEmail)) {
-      throw new Error('El respaldo de desarrollo requiere un correo electrónico válido.')
+  const logout = async () => {
+    try {
+      if (session.token) {
+        await httpClient.post('/logout')
+      }
+    } catch {
+      // Aunque el servidor falle o el token ya haya expirado, limpiamos la sesión local
+    } finally {
+      setAuthToken(null)
+      clearStoredSession()
+      window.sessionStorage.removeItem('sgp-active-project-id')
+      window.localStorage.removeItem('sgp-active-project-id')
+      setSession({ user: null, token: null })
     }
-
-    const role = normalizedEmail.startsWith('pm@')
-      ? roles.projectManager
-      : normalizedEmail.startsWith('colab@')
-        ? roles.collaborator
-        : normalizedEmail.startsWith('cliente@')
-          ? roles.client
-          : roles.admin
-
-    console.warn(`[AuthContext] API de autenticación no disponible; sesión local de desarrollo como ${roleLabels[role]}.`)
-
-    return saveSession({
-      id: `development-${role}`,
-      name: normalizedEmail.split('@')[0],
-      email: normalizedEmail,
-      role,
-      isDevelopmentFallback: true,
-    }, `development-token-${role}`)
-  }
-
-  const logout = () => {
-    setAuthToken(null)
-    window.sessionStorage.removeItem('sgp-active-project-id')
-    setSession({ user: null, token: null })
   }
 
   return (
@@ -136,7 +109,7 @@ const AuthProvider = ({ children }) => {
       value={{
         user: session.user,
         token: session.token,
-        isAuthenticated: Boolean(session.user),
+        isAuthenticated: Boolean(session.user && session.token),
         isLoading,
         login,
         logout,
