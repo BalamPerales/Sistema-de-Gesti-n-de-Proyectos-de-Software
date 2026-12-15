@@ -190,9 +190,9 @@ const ClientDashboard = () => {
     const radius = 37
     const circumference = 2 * Math.PI * radius
     const values = [
-      { key: 'approved', label: 'Aprobados', count: deliverableCounts.approved, color: '#34d399' },
-      { key: 'pending', label: 'Por revisar', count: deliverableCounts.pending, color: '#fbbf24' },
-      { key: 'inProgress', label: 'En curso', count: deliverableCounts.inProgress, color: '#60a5fa' },
+      { key: 'approved', label: 'Aprobados', count: deliverableCounts.approved, color: '#0b4628' },
+      { key: 'pending', label: 'Por revisar', count: deliverableCounts.pending, color: '#f59e0b' },
+      { key: 'inProgress', label: 'En curso', count: deliverableCounts.inProgress, color: '#a4f454' },
     ]
     let offset = 0
     return values.map((segment) => {

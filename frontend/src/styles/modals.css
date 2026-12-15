@@ -4,13 +4,13 @@
   display: grid;
   overflow: auto;
   padding: clamp(14px, 3vw, 28px);
-  background: rgba(2, 6, 23, 0.76);
+  background: rgba(15, 36, 23, 0.42);
   inset: 0;
   opacity: 0;
   place-items: center;
   pointer-events: none;
   visibility: hidden;
-  backdrop-filter: blur(9px);
+  backdrop-filter: blur(6px);
   transition: opacity 170ms ease, visibility 0s linear 170ms;
 }
 
@@ -25,13 +25,11 @@
   width: min(100%, 560px);
   max-height: min(92vh, 880px);
   overflow-y: auto;
-  padding: clamp(17px, 3vw, 25px);
-  border: 1px solid rgba(148, 163, 184, 0.24);
-  border-radius: 18px;
-  background:
-    radial-gradient(ellipse at 100% 0, rgba(59, 130, 246, 0.12), transparent 42%),
-    linear-gradient(155deg, rgba(24, 37, 59, 0.98), rgba(9, 17, 31, 0.98));
-  box-shadow: 0 28px 90px rgba(0, 0, 0, 0.58), inset 0 1px rgba(255, 255, 255, 0.04);
+  padding: clamp(18px, 3vw, 26px);
+  border: 1px solid #dfe8e2;
+  border-radius: 20px;
+  background: #ffffff;
+  box-shadow: 0 28px 80px rgba(15, 36, 23, 0.16);
   color: var(--color-text);
   opacity: 0;
   transform: translateY(10px) scale(0.985);
@@ -58,9 +56,9 @@
 
 .glass-modal-heading h2 {
   margin: 6px 0 0;
-  color: #f3f7ff;
-  font-size: clamp(17px, 2.5vw, 21px);
-  font-weight: 700;
+  color: #0f2419;
+  font-size: clamp(18px, 2.5vw, 22px);
+  font-weight: 750;
   letter-spacing: -0.5px;
 }
 
@@ -70,18 +68,18 @@
   height: 34px;
   flex: 0 0 auto;
   place-items: center;
-  border: 1px solid rgba(148, 163, 184, 0.2);
+  border: 1px solid #dce6df;
   border-radius: 10px;
-  background: rgba(148, 163, 184, 0.07);
-  color: #aab9ce;
+  background: #f6faf7;
+  color: #516459;
   cursor: pointer;
   transition: background 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .glass-modal-close:hover {
-  border-color: rgba(96, 165, 250, 0.4);
-  background: rgba(59, 130, 246, 0.14);
-  color: #e7f1ff;
+  border-color: var(--color-forest);
+  background: #e9f6ed;
+  color: var(--color-forest);
 }
 
 .glass-modal-context,
@@ -89,29 +87,29 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 11px 12px;
-  border: 1px solid rgba(96, 165, 250, 0.17);
-  border-radius: 10px;
-  background: rgba(59, 130, 246, 0.07);
-  color: #9eb4d1;
-  font-size: 10px;
+  padding: 11px 13px;
+  border: 1px solid #cfe6d6;
+  border-radius: 11px;
+  background: #f1faee;
+  color: #2f4b3b;
+  font-size: 11px;
   line-height: 1.5;
 }
 
 .glass-modal-context i,
 .glass-modal-notice i {
-  color: #60a5fa;
+  color: var(--color-forest);
 }
 
 .glass-modal-context strong {
-  color: #dbeafe;
+  color: #0b4628;
 }
 
 .glass-modal-file {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #93c5fd;
+  color: var(--color-forest);
   overflow-wrap: anywhere;
 }
 
@@ -120,14 +118,14 @@
   gap: 8px;
   margin-bottom: 16px;
   padding: 15px;
-  border: 1px solid rgba(148, 163, 184, 0.15);
-  border-radius: 12px;
-  background: rgba(6, 12, 23, 0.32);
+  border: 1px solid #e1eae3;
+  border-radius: 13px;
+  background: #f7faf8;
 }
 
 .glass-review-summary h3 {
   margin: 0;
-  color: #eaf2ff;
+  color: #0f2419;
   font-size: 14px;
 }
 
@@ -135,23 +133,23 @@
   display: grid;
   gap: 3px;
   margin: 0;
-  color: #9eafc5;
-  font-size: 10px;
+  color: #55685d;
+  font-size: 11px;
   line-height: 1.55;
 }
 
 .glass-review-summary p strong,
 .glass-review-evidence > strong {
-  color: #c3d2e6;
+  color: #1f3328;
 }
 
 .glass-review-evidence {
   display: grid;
   gap: 7px;
   padding-top: 8px;
-  border-top: 1px solid rgba(148, 163, 184, 0.12);
-  color: #9eb4d1;
-  font-size: 10px;
+  border-top: 1px solid #e3ebe5;
+  color: #3f5548;
+  font-size: 11px;
 }
 
 .glass-review-evidence span {
@@ -161,7 +159,7 @@
 }
 
 .glass-review-evidence i {
-  color: #60a5fa;
+  color: var(--color-forest);
 }
 
 .glass-closure-project,
@@ -169,13 +167,13 @@
   display: grid;
   gap: 6px;
   padding: 13px;
-  border: 1px solid rgba(148, 163, 184, 0.16);
-  border-radius: 11px;
-  background: rgba(6, 12, 23, 0.32);
+  border: 1px solid #e1eae3;
+  border-radius: 12px;
+  background: #f7faf8;
 }
 
 .glass-closure-project strong {
-  color: #eff6ff;
+  color: #0f2419;
   font-size: 15px;
 }
 
@@ -186,13 +184,13 @@
 }
 
 .glass-closure-metrics span {
-  color: #879ab3;
-  font-size: 9px;
+  color: #62756a;
+  font-size: 10px;
 }
 
 .glass-closure-metrics strong {
-  color: #dce8f7;
-  font-size: 12px;
+  color: #111c17;
+  font-size: 13px;
 }
 
 .glass-modal-warning {
@@ -200,11 +198,11 @@
   align-items: flex-start;
   gap: 10px;
   padding: 12px;
-  border: 1px solid rgba(251, 113, 133, 0.3);
-  border-radius: 10px;
-  background: rgba(244, 63, 94, 0.09);
-  color: #fda4af;
-  font-size: 10px;
+  border: 1px solid #fecdd3;
+  border-radius: 11px;
+  background: #fff1f2;
+  color: #be123c;
+  font-size: 11px;
   line-height: 1.55;
 }
 
@@ -215,15 +213,15 @@
 
 .glass-modal-warning strong {
   display: block;
-  color: #fecdd3;
+  color: #9f1239;
 }
 
 .glass-modal-consent {
   display: flex;
   align-items: flex-start;
   gap: 9px;
-  color: #b6c4d7;
-  font-size: 10px;
+  color: #374a3f;
+  font-size: 11px;
   line-height: 1.55;
   cursor: pointer;
 }
@@ -232,14 +230,14 @@
   width: 15px;
   height: 15px;
   flex: 0 0 auto;
-  margin: 1px 0 0;
-  accent-color: #3b82f6;
+  margin: 2px 0 0;
+  accent-color: var(--color-forest);
 }
 
 @media (max-width: 580px) {
   .glass-modal {
     max-height: 94vh;
-    border-radius: 15px;
+    border-radius: 16px;
   }
 
   .glass-modal .pm-form-grid,

@@ -1,4 +1,4 @@
-const roleColors = ['#60a5fa', '#a78bfa', '#34d399', '#fbbf24']
+const roleColors = ['#0b4628', '#a4f454', '#f59e0b', '#22c55e']
 
 const WeeklyActivityChart = ({ data }) => {
   const width = 560
@@ -38,8 +38,8 @@ const WeeklyActivityChart = ({ data }) => {
           </desc>
           <defs>
             <linearGradient id="activity-area-gradient" x1="0" x2="0" y1="0" y2="1">
-              <stop offset="0%" stopColor="#3b82f6" stopOpacity="0.28" />
-              <stop offset="100%" stopColor="#3b82f6" stopOpacity="0.01" />
+              <stop offset="0%" stopColor="#22c55e" stopOpacity="0.28" />
+              <stop offset="100%" stopColor="#a4f454" stopOpacity="0.02" />
             </linearGradient>
           </defs>
           {[0, 1, 2, 3].map((line) => {

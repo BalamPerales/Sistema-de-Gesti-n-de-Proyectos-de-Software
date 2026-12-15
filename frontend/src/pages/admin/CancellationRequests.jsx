@@ -85,7 +85,7 @@ const CancellationRequests = () => {
       showCancelButton: true,
       confirmButtonText: status === 'approved' ? 'Aprobar solicitud' : 'Rechazar solicitud',
       cancelButtonText: 'Volver',
-      confirmButtonColor: status === 'approved' ? '#2563eb' : '#e11d48',
+      confirmButtonColor: status === 'approved' ? '#0e5a34' : '#e11d48',
       focusCancel: true,
     })
 

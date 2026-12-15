@@ -256,7 +256,7 @@ const UsersRoles = () => {
       showCancelButton: true,
       confirmButtonText: nextStatus === 'active' ? 'Activar' : 'Desactivar',
       cancelButtonText: 'Cancelar',
-      confirmButtonColor: nextStatus === 'active' ? '#2563eb' : '#e11d48',
+      confirmButtonColor: nextStatus === 'active' ? '#0e5a34' : '#e11d48',
     })
     if (!result.isConfirmed) return
 

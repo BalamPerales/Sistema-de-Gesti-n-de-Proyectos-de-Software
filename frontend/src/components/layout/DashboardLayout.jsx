@@ -74,6 +74,7 @@ const DashboardLayout = () => {
   const role = user?.role
   const navigation = navigationByRole[role] ?? []
   const isProjectBackedRole = [roles.projectManager, roles.collaborator, roles.client].includes(role)
+  const hasProjectContext = isProjectBackedRole
   const selectedProject = accessibleProjects.find((project) => String(project.id) === String(activeProjectId))
 
   const getAccessibleProjects = useCallback(async () => {
@@ -224,7 +225,7 @@ const DashboardLayout = () => {
               <span className="breadcrumb-divider">/</span>
               <strong>{roleLabels[role] ?? 'Panel'}</strong>
             </div>
-            {isProjectBackedRole && (
+            {hasProjectContext && (
               <div className="project-context">
                 <label className="project-header-control">
                   <span>PROYECTO ACTIVO</span>

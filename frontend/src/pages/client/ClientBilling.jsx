@@ -179,7 +179,7 @@ const ClientBilling = () => {
       showCancelButton: true,
       confirmButtonText: 'Pagar factura',
       cancelButtonText: 'Cancelar',
-      confirmButtonColor: '#2563eb',
+      confirmButtonColor: '#0e5a34',
     })
     if (!confirmation.isConfirmed) return
 
