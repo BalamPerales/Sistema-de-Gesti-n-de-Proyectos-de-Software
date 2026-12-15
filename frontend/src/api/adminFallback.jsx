@@ -5,7 +5,7 @@ const minutesAgo = (minutes) => new Date(Date.now() - minutes * 60_000).toISOStr
 const users = [
   { id: 'usr-1001', name: 'Ana Torres', email: 'ana.torres@sgp.mx', role: roles.admin, status: 'active', lastActiveAt: minutesAgo(12) },
   { id: 'usr-1002', name: 'Carlos Medina', email: 'carlos.medina@sgp.mx', role: roles.projectManager, status: 'active', lastActiveAt: minutesAgo(24) },
-  { id: 'usr-1003', name: 'Lucía Herrera', email: 'lucia.herrera@sgp.mx', role: roles.projectManager, status: 'active', lastActiveAt: minutesAgo(48) },
+  { id: 'usr-1003', name: 'PM Asignado', email: 'pm@sgp.local', role: roles.projectManager, status: 'active', lastActiveAt: minutesAgo(48) },
   { id: 'usr-1004', name: 'Diego Ríos', email: 'diego.rios@sgp.mx', role: roles.collaborator, status: 'active', lastActiveAt: minutesAgo(87) },
   { id: 'usr-1005', name: 'Mariana Cruz', email: 'mariana.cruz@sgp.mx', role: roles.collaborator, status: 'active', lastActiveAt: minutesAgo(160) },
   { id: 'usr-1006', name: 'Grupo Horizonte', email: 'proyectos@horizonte.mx', role: roles.client, status: 'active', lastActiveAt: minutesAgo(310) },
@@ -15,9 +15,9 @@ const users = [
 
 const projects = [
   { id: 'prj-201', name: 'Plataforma SGP', status: 'En Curso', manager: 'Carlos Medina', progress: 72, budget: 480000, updatedAt: minutesAgo(36) },
-  { id: 'prj-202', name: 'Portal de Clientes', status: 'En Curso', manager: 'Lucía Herrera', progress: 58, budget: 325000, updatedAt: minutesAgo(180) },
+  { id: 'prj-202', name: 'Portal de Clientes', status: 'En Curso', manager: 'PM Asignado', progress: 58, budget: 325000, updatedAt: minutesAgo(180) },
   { id: 'prj-203', name: 'App de Seguimiento', status: 'Planeación', manager: 'Carlos Medina', progress: 18, budget: 210000, updatedAt: minutesAgo(60 * 22) },
-  { id: 'prj-204', name: 'Modernización de API', status: 'En Revisión', manager: 'Lucía Herrera', progress: 91, budget: 390000, updatedAt: minutesAgo(60 * 31) },
+  { id: 'prj-204', name: 'Modernización de API', status: 'En Revisión', manager: 'PM Asignado', progress: 91, budget: 390000, updatedAt: minutesAgo(60 * 31) },
   { id: 'prj-205', name: 'Migración de Datos', status: 'Completado', manager: 'Carlos Medina', progress: 100, budget: 165000, updatedAt: minutesAgo(60 * 24 * 2) },
 ]
 
@@ -31,7 +31,7 @@ let auditSequence = 0
 const auditLog = [
   { id: 'aud-401', user: 'Carlos Medina', role: roleLabels[roles.projectManager], action: 'Actualizó el avance del proyecto', project: 'Plataforma SGP', previousValue: '68%', newValue: '72%', createdAt: minutesAgo(15) },
   { id: 'aud-402', user: 'Ana Torres', role: roleLabels[roles.admin], action: 'Actualizó el rol de usuario', project: '—', previousValue: 'Colaborador', newValue: 'Project Manager', createdAt: minutesAgo(55) },
-  { id: 'aud-403', user: 'Lucía Herrera', role: roleLabels[roles.projectManager], action: 'Envió una solicitud de cancelación', project: 'Portal de Clientes', previousValue: 'Activo', newValue: 'Pendiente de revisión', createdAt: minutesAgo(60 * 2) },
+  { id: 'aud-403', user: 'PM Asignado', role: roleLabels[roles.projectManager], action: 'Envió una solicitud de cancelación', project: 'Portal de Clientes', previousValue: 'Activo', newValue: 'Pendiente de revisión', createdAt: minutesAgo(60 * 2) },
   { id: 'aud-404', user: 'Diego Ríos', role: roleLabels[roles.collaborator], action: 'Registró horas de trabajo', project: 'Plataforma SGP', previousValue: 'Sin registro', newValue: '6 horas', createdAt: minutesAgo(60 * 5) },
   { id: 'aud-405', user: 'Ana Torres', role: roleLabels[roles.admin], action: 'Creó un proyecto', project: 'Modernización de API', previousValue: '—', newValue: 'En Planeación', createdAt: minutesAgo(60 * 24) },
   { id: 'aud-406', user: 'Mariana Cruz', role: roleLabels[roles.collaborator], action: 'Entregó evidencia', project: 'Portal de Clientes', previousValue: 'En proceso', newValue: 'En revisión', createdAt: minutesAgo(60 * 31) },

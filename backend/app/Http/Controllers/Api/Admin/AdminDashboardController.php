@@ -1,15 +1,15 @@
 <?php
 
-namespace App\Http\Controllers\Api\Admin;
+namespace AppHttpControllersApiAdmin;
 
-use App\Http\Controllers\Controller;
-use App\Models\BitacoraAuditoria;
-use App\Models\Proyecto;
-use App\Models\Rol;
-use App\Models\Usuario;
-use Carbon\Carbon;
-use Illuminate\Http\JsonResponse;
-use Illuminate\Support\Facades\DB;
+use AppHttpControllersController;
+use AppModelsBitacoraAuditoria;
+use AppModelsProyecto;
+use AppModelsRol;
+use AppModelsUsuario;
+use CarbonCarbon;
+use IlluminateHttpJsonResponse;
+use IlluminateSupportFacadesDB;
 
 class AdminDashboardController extends Controller
 {
@@ -19,7 +19,7 @@ class AdminDashboardController extends Controller
         $totalUsuarios = Usuario::count();
         $proyectosActivos = Proyecto::whereNotIn('estado', ['cancelado', 'cerrado'])->count();
         $cancelacionesPendientes = Proyecto::where('estado', 'cancelacion_solicitada')->count();
-        $eventosHoy = BitacoraAuditoria::whereDate('created_at', Carbon::today())->count();
+        $totalBitacora = BitacoraAuditoria::count();
 
         $fechaInicio = Carbon::today()->subDays(6);
         $actividadCruda = BitacoraAuditoria::select(
@@ -58,39 +58,61 @@ class AdminDashboardController extends Controller
             ];
         });
 
+        $recentActivity = BitacoraAuditoria::with(['usuario.rol', 'proyecto'])
+            ->latest('created_at')
+            ->limit(25)
+            ->get()
+            ->map(function ($item) {
+                return [
+                    'id'        => $item->id,
+                    'user'      => $item->usuario?->nombre ?? 'Sistema',
+                    'role'      => $item->usuario?->rol?->nombre ?? 'Sistema',
+                    'action'    => $item->motivo ?: $item->accion,
+                    'project'   => $item->proyecto?->nombre ?? 'General',
+                    'createdAt' => optional($item->created_at)->toIso8601String(),
+                ];
+            });
+
         return response()->json([
+            'summary' => [
+                'totalProjects'        => $proyectosActivos,
+                'activeUsers'          => $usuariosActivos,
+                'pendingCancellations' => $cancelacionesPendientes,
+                'auditEntries'         => $totalBitacora,
+            ],
             'kpis' => [
-                [
-                    'title'  => 'Usuarios Activos',
-                    'value'  => $usuariosActivos,
-                    'icon'   => 'fa-users',
-                    'tone'   => 'blue',
-                    'helper' => "De {$totalUsuarios} cuentas registradas",
-                ],
                 [
                     'title'  => 'Proyectos Activos',
                     'value'  => $proyectosActivos,
-                    'icon'   => 'fa-folder-open',
-                    'tone'   => 'emerald',
+                    'icon'   => 'fa-diagram-project',
+                    'tone'   => 'blue',
                     'helper' => 'En curso actualmente',
+                ],
+                [
+                    'title'  => 'Usuarios Activos',
+                    'value'  => $usuariosActivos,
+                    'icon'   => 'fa-user-check',
+                    'tone'   => 'green',
+                    'helper' => "De {$totalUsuarios} cuentas registradas",
                 ],
                 [
                     'title'  => 'Cancelaciones Pendientes',
                     'value'  => $cancelacionesPendientes,
-                    'icon'   => 'fa-triangle-exclamation',
+                    'icon'   => 'fa-circle-exclamation',
                     'tone'   => 'amber',
                     'helper' => 'Solicitudes por dictaminar',
                 ],
                 [
-                    'title'  => 'Auditoría Hoy',
-                    'value'  => $eventosHoy,
+                    'title'  => 'Registros Bitácora',
+                    'value'  => $totalBitacora,
                     'icon'   => 'fa-shield-halved',
-                    'tone'   => 'purple',
-                    'helper' => 'Eventos en bitácora hoy',
+                    'tone'   => 'violet',
+                    'helper' => 'Eventos registrados',
                 ],
             ],
             'weeklyActivity'   => $weeklyActivity,
             'roleDistribution' => $roleDistribution,
+            'recentActivity'   => $recentActivity,
         ]);
     }
 }

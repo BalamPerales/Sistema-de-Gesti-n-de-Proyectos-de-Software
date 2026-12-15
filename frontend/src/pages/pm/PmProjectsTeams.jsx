@@ -9,6 +9,11 @@ import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatNumber } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 
+const getDefaultExpirationDate = () => {
+  const date = new Date(Date.now() + 90 * 24 * 60 * 60 * 1000)
+  return date.toISOString().slice(0, 10)
+}
+
 const emptyProjectForm = {
   codigo: '',
   nombre: '',
@@ -158,6 +163,17 @@ const PmProjectsTeams = () => {
   const { formatCurrency } = useCurrency()
   const [members, setMembers] = useState([])
   const [catalogUsers, setCatalogUsers] = useState([])
+  const [catalogClients, setCatalogClients] = useState([])
+  const [clientInvitations, setClientInvitations] = useState([])
+  const [isInviteModalOpen, setIsInviteModalOpen] = useState(false)
+  const [isInvitingClient, setIsInvitingClient] = useState(false)
+  const [revokingInvitationId, setRevokingInvitationId] = useState(null)
+  const [inviteForm, setInviteForm] = useState({
+    selectedClientId: '',
+    nombre_cliente: '',
+    email: '',
+    vigente_hasta: getDefaultExpirationDate(),
+  })
   const [catalogProfiles, setCatalogProfiles] = useState([])
   const [projectDetail, setProjectDetail] = useState(null)
   const [resolvedBudget, setResolvedBudget] = useState(0)
@@ -191,16 +207,19 @@ const PmProjectsTeams = () => {
 
       let profiles = []
       let users = []
+      let clients = []
       if (catalogsRes.status === 'fulfilled') {
         const catData = unwrapApiResponse(catalogsRes.value)
         profiles = Array.isArray(catData?.perfiles_profesionales)
           ? catData.perfiles_profesionales
           : Array.isArray(catData?.perfiles) ? catData.perfiles : []
         users = Array.isArray(catData?.colaboradores) ? catData.colaboradores : []
+        clients = Array.isArray(catData?.clientes) ? catData.clientes : []
       }
 
       setCatalogProfiles(profiles)
       setCatalogUsers(users)
+      setCatalogClients(clients)
 
       const profileLookup = buildProfileLookup(profiles)
       const presupuestos = Array.isArray(proyecto.presupuestos) ? proyecto.presupuestos : []
@@ -213,6 +232,10 @@ const PmProjectsTeams = () => {
         profileMemberCounts.set(pid, (profileMemberCounts.get(pid) ?? 0) + 1)
       })
 
+      const rawInvitations = Array.isArray(proyecto.invitaciones_cliente)
+        ? proyecto.invitaciones_cliente
+        : Array.isArray(proyecto.invitacionesCliente) ? proyecto.invitacionesCliente : []
+      setClientInvitations(rawInvitations)
       setProjectDetail(proyecto)
       setResolvedBudget(budgetTotal)
       setMembers(rawMembers.map((m) => normalizeMember(m, profileLookup, hoursMap, profileMemberCounts, overrides)))
@@ -249,6 +272,104 @@ const PmProjectsTeams = () => {
   const openEditModal = (member) => {
     setEditingMember(member)
     setIsModalOpen(true)
+  }
+
+  const openInviteModal = () => {
+    setInviteForm({
+      selectedClientId: '',
+      nombre_cliente: projectDetail?.nombre_cliente ?? '',
+      email: '',
+      vigente_hasta: getDefaultExpirationDate(),
+    })
+    setIsInviteModalOpen(true)
+  }
+
+  const handleSelectExistingClient = (event) => {
+    const clientId = event.target.value
+    const found = catalogClients.find((c) => String(c.id) === String(clientId))
+    setInviteForm((prev) => ({
+      ...prev,
+      selectedClientId: clientId,
+      nombre_cliente: found ? found.nombre : prev.nombre_cliente,
+      email: found ? found.email : '',
+    }))
+  }
+
+  const handleInviteClient = async (event) => {
+    event.preventDefault()
+    if (!activeProjectId) return
+    if (!inviteForm.nombre_cliente.trim() || !inviteForm.email.trim() || !inviteForm.vigente_hasta) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Datos incompletos',
+        text: 'Completa el nombre, correo electrónico y fecha de vigencia.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
+
+    setIsInvitingClient(true)
+    try {
+      const response = unwrapApiResponse(await httpClient.post(
+        `/pm/proyectos/${encodeURIComponent(activeProjectId)}/invitaciones-cliente`,
+        {
+          nombre_cliente: inviteForm.nombre_cliente.trim(),
+          email: inviteForm.email.trim(),
+          vigente_hasta: inviteForm.vigente_hasta,
+        },
+      ))
+      await loadProjectTeam()
+      setIsInviteModalOpen(false)
+      await Swal.fire({
+        icon: 'success',
+        title: 'Acceso asignado',
+        text: response?.message || 'El cliente ya tiene acceso temporal al proyecto.',
+        timer: 1800,
+        showConfirmButton: false,
+      })
+    } catch (requestError) {
+      await Swal.fire({
+        icon: 'error',
+        title: 'No se pudo invitar al cliente',
+        text: requestError.message || 'Verifica el correo o la fecha de vigencia.',
+        confirmButtonText: 'Aceptar',
+      })
+    } finally {
+      setIsInvitingClient(false)
+    }
+  }
+
+  const handleRevokeInvitation = async (invitation) => {
+    const confirm = await Swal.fire({
+      icon: 'warning',
+      title: 'Revocar acceso del cliente',
+      text: `¿Deseas revocar el acceso de ${invitation.email} a este proyecto?`,
+      showCancelButton: true,
+      confirmButtonText: 'Sí, revocar',
+      cancelButtonText: 'Cancelar',
+    })
+    if (!confirm.isConfirmed) return
+
+    setRevokingInvitationId(invitation.id)
+    try {
+      await httpClient.patch(`/pm/invitaciones-cliente/${encodeURIComponent(invitation.id)}/revocar`)
+      await loadProjectTeam()
+      await Swal.fire({
+        icon: 'success',
+        title: 'Acceso revocado',
+        timer: 1500,
+        showConfirmButton: false,
+      })
+    } catch (requestError) {
+      await Swal.fire({
+        icon: 'error',
+        title: 'No se pudo revocar',
+        text: requestError.message || 'Intenta de nuevo más tarde.',
+        confirmButtonText: 'Aceptar',
+      })
+    } finally {
+      setRevokingInvitationId(null)
+    }
   }
 
   const openProjectModal = () => {
@@ -502,6 +623,148 @@ const PmProjectsTeams = () => {
           {isLoading && <span className="admin-loading-label">Cargando equipo…</span>}
         </div>
       </section>
+
+      <section aria-busy={isLoading} className="pm-panel">
+        <div className="pm-panel-heading">
+          <div>
+            <span className="pm-eyebrow">PORTAL DEL CLIENTE</span>
+            <h2>Accesos e Invitaciones de Cliente</h2>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
+            <span className="pm-count-chip">
+              <i className="fa-solid fa-user-check" /> {clientInvitations.filter((i) => i.estado === 'activo').length} activos
+            </span>
+            {!isProjectClosed && (
+              <button className="pm-primary-button pm-small-button" onClick={openInviteModal} type="button">
+                <i className="fa-solid fa-paper-plane" /> Invitar cliente
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="admin-table-wrap">
+          <table aria-label="Invitaciones de cliente" className="admin-table">
+            <thead>
+              <tr>
+                <th scope="col">Correo del cliente</th>
+                <th scope="col">Vigente desde</th>
+                <th scope="col">Vigente hasta</th>
+                <th scope="col">Estado</th>
+                <th scope="col">Acciones</th>
+              </tr>
+            </thead>
+            <tbody>
+              {clientInvitations.map((inv) => {
+                const isActive = inv.estado === 'activo'
+                return (
+                  <tr key={inv.id}>
+                    <td><strong>{inv.email}</strong></td>
+                    <td>{inv.vigente_desde ? String(inv.vigente_desde).slice(0, 10) : '—'}</td>
+                    <td>{inv.vigente_hasta ? String(inv.vigente_hasta).slice(0, 10) : '—'}</td>
+                    <td>
+                      <span className={`client-status client-status--${isActive ? 'approved' : 'rejected'}`}>
+                        {inv.estado}
+                      </span>
+                    </td>
+                    <td>
+                      {isActive && !isProjectClosed ? (
+                        <button
+                          className="pm-danger-button pm-small-button"
+                          disabled={revokingInvitationId === inv.id}
+                          onClick={() => handleRevokeInvitation(inv)}
+                          type="button"
+                        >
+                          {revokingInvitationId === inv.id ? 'Revocando…' : 'Revocar acceso'}
+                        </button>
+                      ) : (
+                        <span className="pm-muted-cell">Sin acciones</span>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
+              {!clientInvitations.length && (
+                <tr>
+                  <td className="admin-table-empty" colSpan={5}>
+                    Aún no hay clientes invitados a este proyecto. Haz clic en «Invitar cliente» para asignar acceso.
+                  </td>
+                </tr>
+              )}
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      {isInviteModalOpen && (
+        <div className="pm-modal-backdrop" role="dialog" aria-modal="true" aria-label="Invitar cliente al proyecto">
+          <div className="pm-panel pm-modal-card">
+            <div className="pm-panel-heading">
+              <div>
+                <span className="pm-eyebrow">ACCESO TEMPORAL</span>
+                <h2>Invitar cliente al proyecto</h2>
+              </div>
+              <button className="pm-icon-button" onClick={() => setIsInviteModalOpen(false)} type="button" aria-label="Cerrar">
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+            <form onSubmit={handleInviteClient}>
+              <div className="pm-form-grid">
+                <label className="pm-form-field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Seleccionar cliente registrado (opcional)</span>
+                  <select onChange={handleSelectExistingClient} value={inviteForm.selectedClientId}>
+                    <option value="">— Escribir datos manualmente o elegir usuario —</option>
+                    {catalogClients.map((client) => (
+                      <option key={client.id} value={client.id}>
+                        {client.nombre} ({client.email})
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="pm-form-field">
+                  <span>Nombre del cliente *</span>
+                  <input
+                    maxLength="150"
+                    onChange={(e) => setInviteForm((p) => ({ ...p, nombre_cliente: e.target.value }))}
+                    placeholder="Ej. Empresa Cliente S.A."
+                    required
+                    type="text"
+                    value={inviteForm.nombre_cliente}
+                  />
+                </label>
+                <label className="pm-form-field">
+                  <span>Correo electrónico *</span>
+                  <input
+                    maxLength="150"
+                    onChange={(e) => setInviteForm((p) => ({ ...p, email: e.target.value }))}
+                    placeholder="cliente@empresa.com"
+                    required
+                    type="email"
+                    value={inviteForm.email}
+                  />
+                </label>
+                <label className="pm-form-field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Acceso vigente hasta *</span>
+                  <input
+                    min={new Date().toISOString().slice(0, 10)}
+                    onChange={(e) => setInviteForm((p) => ({ ...p, vigente_hasta: e.target.value }))}
+                    required
+                    type="date"
+                    value={inviteForm.vigente_hasta}
+                  />
+                </label>
+              </div>
+              <div className="pm-form-actions">
+                <button className="pm-secondary-button" onClick={() => setIsInviteModalOpen(false)} type="button">
+                  Cancelar
+                </button>
+                <button className="pm-primary-button" disabled={isInvitingClient} type="submit">
+                  {isInvitingClient ? 'Asignando acceso…' : 'Generar invitación'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
 
       {isProjectModalOpen && (
         <div className="pm-modal-backdrop" role="dialog" aria-modal="true" aria-label="Nuevo proyecto">

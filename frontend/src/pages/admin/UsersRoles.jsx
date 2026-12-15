@@ -24,7 +24,7 @@ const statusLabels = {
 
 const defaultRoleToBackendId = {
   [roles.admin]: 1,
-  [roles.pm]: 2,
+  [roles.projectManager]: 2,
   [roles.collaborator]: 3,
   [roles.client]: 4,
 }
@@ -33,7 +33,7 @@ const backendRoleToFrontend = (rawUser) => {
   const clave = String(rawUser.rol?.clave ?? rawUser.role ?? '').toLowerCase()
   const rolId = Number(rawUser.rol_id ?? rawUser.rol?.id ?? 0)
   if (clave.includes('admin') || rolId === 1) return roles.admin
-  if (clave.includes('pm') || clave.includes('manager') || rolId === 2) return roles.pm
+  if (clave.includes('pm') || clave.includes('manager') || rolId === 2) return roles.projectManager
   if (clave.includes('colab') || clave.includes('collab') || rolId === 3) return roles.collaborator
   if (clave.includes('client') || rolId === 4) return roles.client
   return roles.collaborator
@@ -68,7 +68,7 @@ const buildRoleIdLookup = (backendRoles = []) => {
   backendRoles.forEach((r) => {
     const clave = String(r.clave ?? '').toLowerCase()
     if (clave.includes('admin')) lookup[roles.admin] = Number(r.id)
-    if (clave.includes('pm') || clave.includes('manager')) lookup[roles.pm] = Number(r.id)
+    if (clave.includes('pm') || clave.includes('manager')) lookup[roles.projectManager] = Number(r.id)
     if (clave.includes('colab') || clave.includes('collab')) lookup[roles.collaborator] = Number(r.id)
     if (clave.includes('client')) lookup[roles.client] = Number(r.id)
   })
@@ -161,21 +161,23 @@ const UsersRoles = () => {
     event.preventDefault()
     if (!validate()) return
 
-    if (!editingUser && (!values.password || values.password.trim().length < 8)) {
+    const passwordPattern = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/
+
+    if (!editingUser && (!values.password || !passwordPattern.test(values.password.trim()))) {
       await Swal.fire({
         icon: 'warning',
-        title: 'Contraseña requerida',
-        text: 'Ingresa una contraseña de al menos 8 caracteres para el nuevo usuario.',
+        title: 'Contraseña no válida',
+        text: 'La contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula y un número.',
         confirmButtonText: 'Entendido',
       })
       return
     }
 
-    if (editingUser && values.password?.trim() && values.password.trim().length < 8) {
+    if (editingUser && values.password?.trim() && !passwordPattern.test(values.password.trim())) {
       await Swal.fire({
         icon: 'warning',
-        title: 'Contraseña muy corta',
-        text: 'La nueva contraseña debe tener al menos 8 caracteres.',
+        title: 'Contraseña no válida',
+        text: 'La nueva contraseña debe tener al menos 8 caracteres, una mayúscula, una minúscula y un número.',
         confirmButtonText: 'Entendido',
       })
       return
@@ -440,7 +442,7 @@ const UsersRoles = () => {
                 <input
                   name="password"
                   onChange={handleChange}
-                  placeholder={editingUser ? 'Dejar vacío para conservar actual' : 'Mínimo 8 caracteres'}
+                  placeholder={editingUser ? 'Dejar vacío para conservar actual' : 'Mín. 8 caracteres, mayúscula, minúscula y número'}
                   type="password"
                   value={values.password}
                 />

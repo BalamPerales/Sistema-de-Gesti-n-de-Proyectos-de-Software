@@ -28,7 +28,7 @@ const projects = [
     id: 'prj-202',
     name: 'Portal de Clientes',
     status: 'En Curso',
-    manager: 'Lucía Herrera',
+    manager: 'PM Asignado',
     client: 'Norte Digital',
     startDate: '2026-11-01',
     estimatedEndDate: '2027-02-01',
@@ -136,7 +136,7 @@ const modifications = {
     { id: 'chg-2012', type: 'Tiempo', requester: 'Mariana Cruz', summary: 'Ajustar fecha de integración de autenticación.', impactDays: 2, budgetImpactMxn: 0, status: 'approved', requestedAt: '2026-12-07T13:15:00.000Z' },
   ],
   'prj-202': [
-    { id: 'chg-2021', type: 'Costo', requester: 'Lucía Herrera', summary: 'Incorporar proveedor adicional para facturación.', impactDays: 5, budgetImpactMxn: 24500, status: 'pending', requestedAt: '2026-12-08T11:00:00.000Z' },
+    { id: 'chg-2021', type: 'Costo', requester: 'PM Asignado', summary: 'Incorporar proveedor adicional para facturación.', impactDays: 5, budgetImpactMxn: 24500, status: 'pending', requestedAt: '2026-12-08T11:00:00.000Z' },
   ],
   'prj-203': [],
 }

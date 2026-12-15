@@ -10,6 +10,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
+use Illuminate\Validation\Rules\Password;
 
 class UsuarioAdminController extends Controller
 {
@@ -44,7 +45,7 @@ class UsuarioAdminController extends Controller
         $datos = $request->validate([
             'nombre'   => ['required', 'string', 'max:150'],
             'email'    => ['required', 'email', 'max:150', 'unique:usuarios,email'],
-            'password' => ['required', 'string', 'min:8'],
+            'password' => ['required', 'string', Password::min(8)->letters()->mixedCase()->numbers()],
             'rol_id'   => ['required', 'exists:roles,id'],
             'estado'   => ['sometimes', Rule::in(['activo', 'inactivo', 'suspendido'])],
             'motivo'   => ['nullable', 'string', 'max:500'],
@@ -83,7 +84,7 @@ class UsuarioAdminController extends Controller
         $datos = $request->validate([
             'nombre'   => ['sometimes', 'string', 'max:150'],
             'email'    => ['sometimes', 'email', 'max:150', Rule::unique('usuarios', 'email')->ignore($usuario->id)],
-            'password' => ['nullable', 'string', 'min:8'],
+            'password' => ['nullable', 'string', Password::min(8)->letters()->mixedCase()->numbers()],
             'rol_id'   => ['sometimes', 'exists:roles,id'],
             'estado'   => ['sometimes', Rule::in(['activo', 'inactivo', 'suspendido'])],
             'motivo'   => ['nullable', 'string', 'max:500'],

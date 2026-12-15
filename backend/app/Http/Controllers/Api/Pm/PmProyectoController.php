@@ -31,8 +31,15 @@ class PmProyectoController extends Controller
             ->orderBy('nombre')
             ->get();
 
+        $clientes = Usuario::where('estado', 'activo')
+            ->whereHas('rol', fn ($q) => $q->where('clave', Rol::CLIENTE))
+            ->select(['id', 'nombre', 'email'])
+            ->orderBy('nombre')
+            ->get();
+
         return response()->json([
             'perfiles_profesionales' => $perfiles,
+            'clientes' => $clientes,
             'colaboradores'          => $colaboradores,
         ]);
     }

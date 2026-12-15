@@ -74,7 +74,16 @@ const AdminDashboard = () => {
     },
   ]
 
-  const summary = dashboard.summary ?? {}
+  const summary = useMemo(() => {
+    const raw = dashboard.summary ?? {}
+    const kpis = Array.isArray(dashboard.kpis) ? dashboard.kpis : []
+    return {
+      totalProjects: raw.totalProjects ?? kpis.find((k) => /proyecto/i.test(k.title))?.value ?? 0,
+      activeUsers: raw.activeUsers ?? kpis.find((k) => /usuario/i.test(k.title))?.value ?? 0,
+      pendingCancellations: raw.pendingCancellations ?? kpis.find((k) => /cancelaci/i.test(k.title))?.value ?? 0,
+      auditEntries: raw.auditEntries ?? kpis.find((k) => /bit[aá]cora|auditor/i.test(k.title))?.value ?? 0,
+    }
+  }, [dashboard.summary, dashboard.kpis])
 
   return (
     <section className="admin-page">
@@ -91,9 +100,9 @@ const AdminDashboard = () => {
 
       <div aria-busy={isLoading} className="admin-kpi-grid">
         <AdminKpiCard
-          helper="En todos los estados"
+          helper="En curso actualmente"
           icon="fa-diagram-project"
-          title="Total de Proyectos"
+          title="Proyectos Activos"
           tone="blue"
           value={isLoading ? '—' : formatNumber(summary.totalProjects)}
         />
