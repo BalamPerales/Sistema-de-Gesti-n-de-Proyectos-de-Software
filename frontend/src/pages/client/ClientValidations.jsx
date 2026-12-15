@@ -1,15 +1,15 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { useLocation, useOutletContext } from 'react-router-dom'
 import Swal from 'sweetalert2'
 import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
+import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
 import { ValidarCorreccionesModal } from '../../components/modals/ValidarCorreccionesModal.jsx'
-import { useAuth } from '../../hooks/useAuth.jsx'
 import { useCurrency } from '../../hooks/useCurrency.jsx'
 import { useForm } from '../../hooks/useForm.jsx'
 import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
-import { formatDate } from '../../utils/formatters.jsx'
+import { formatDate, formatNumber } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 import '../../styles/client.css'
 
@@ -24,7 +24,7 @@ const statusLabels = {
 
 const localDateFormat = (value) => {
   if (!value) return 'Sin fecha'
-  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!dateOnlyMatch) return formatDate(value)
   const [, year, month, day] = dateOnlyMatch
   return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -40,9 +40,52 @@ const isExternalUrl = (value) => {
   }
 }
 
+const mapDeliverableFromBackend = (item) => {
+  const clientStatus = String(item.estado_aprobacion_cliente ?? '').toLowerCase()
+  let status = 'pending_review'
+  if (clientStatus === 'aprobada' || clientStatus === 'aprobado') status = 'approved'
+  else if (['rechazada', 'rechazado', 'requiere_correcciones'].includes(clientStatus)) status = 'rejected'
+
+  const rawEvidences = Array.isArray(item.evidencias) ? item.evidencias : []
+  const evidences = rawEvidences.map((ev, index) => ({
+    id: ev.id ?? index,
+    fileName: ev.nombre_archivo ?? ev.titulo ?? ev.url ?? 'Evidencia',
+    href: ev.url ?? ev.ruta_archivo ?? '',
+    notes: ev.descripcion ?? ev.comentarios ?? '',
+  }))
+
+  return {
+    ...item,
+    id: item.id,
+    title: item.titulo ?? item.nombre ?? `Entregable #${item.id}`,
+    acceptanceCriteria: item.criterios_aceptacion ?? item.descripcion ?? 'Sin criterios especificados',
+    dueDate: item.fecha_compromiso ?? item.fecha_entrega_programada ?? item.fecha_fin_programada,
+    status,
+    evidences,
+  }
+}
+
+const mapModificationFromBackend = (item) => {
+  const rawEstado = String(item.estado ?? '').toLowerCase()
+  let status = 'pending'
+  if (rawEstado === 'aprobada' || rawEstado === 'approved') status = 'approved'
+  else if (rawEstado === 'rechazada' || rawEstado === 'rejected') status = 'rejected'
+
+  return {
+    ...item,
+    id: item.id,
+    code: item.codigo ?? `SOL-${item.id}`,
+    type: item.tipo_cambio ?? item.tipo ?? 'Cambio de alcance',
+    summary: item.titulo ?? item.resumen ?? `Solicitud #${item.id}`,
+    justification: item.justificacion ?? item.descripcion ?? 'Sin justificación registrada',
+    impactDays: Number(item.impacto_dias ?? item.dias_impacto ?? 0) || 0,
+    budgetImpactMxn: Number(item.impacto_presupuesto ?? item.impacto_economico ?? 0) || 0,
+    status,
+  }
+}
+
 const ClientValidations = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const { user } = useAuth()
   const { formatCurrency } = useCurrency()
   const location = useLocation()
   const { values, setFieldValue } = useForm(clientFilterInitialValues)
@@ -58,33 +101,34 @@ const ClientValidations = () => {
   const [isReviewModalOpen, setIsReviewModalOpen] = useState(false)
   const [error, setError] = useState('')
 
-  useEffect(() => {
-    let isMounted = true
-    const loadValidations = async () => {
-      if (!activeProjectId) return
-      setIsLoading(true)
-      setError('')
-      try {
-        const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-        const data = unwrapApiResponse(await httpClient.get(
-          `/client/validations?projectId=${encodeURIComponent(activeProjectId)}&userId=${userId}`,
-        ))
-        if (isMounted) {
-          setDeliverables(data?.deliverables ?? [])
-          setModifications(data?.modifications ?? [])
-        }
-      } catch (requestError) {
-        if (isMounted) setError(requestError.message || 'No se pudieron cargar las validaciones del proyecto.')
-      } finally {
-        if (isMounted) setIsLoading(false)
-      }
-    }
+  const loadValidations = useCallback(async () => {
+    if (!activeProjectId) return
+    setIsLoading(true)
+    setError('')
+    try {
+      const data = unwrapApiResponse(await httpClient.get(
+        `/cliente/proyectos/${encodeURIComponent(activeProjectId)}`,
+      ))
+      const proyecto = data?.proyecto ?? data ?? {}
+      const rawDeliverables = Array.isArray(proyecto.entregables) ? proyecto.entregables : []
+      const rawModifications = Array.isArray(proyecto.solicitudes_modificacion)
+        ? proyecto.solicitudes_modificacion
+        : []
 
-    loadValidations()
-    return () => {
-      isMounted = false
+      setDeliverables(rawDeliverables.map(mapDeliverableFromBackend))
+      setModifications(rawModifications.map(mapModificationFromBackend))
+    } catch (requestError) {
+      setError(requestError.message || 'No se pudieron cargar las validaciones del proyecto.')
+    } finally {
+      setIsLoading(false)
     }
-  }, [activeProjectId, user?.email, user?.id])
+  }, [activeProjectId])
+
+  useEffect(() => {
+    if (!activeProjectId) return undefined
+    loadValidations()
+    return undefined
+  }, [activeProjectId, loadValidations])
 
   const filteredDeliverables = useMemo(() => {
     const query = values.search.trim().toLocaleLowerCase('es-MX')
@@ -102,7 +146,7 @@ const ClientValidations = () => {
     const query = values.search.trim().toLocaleLowerCase('es-MX')
     return modifications.filter((item) => {
       const matchesSearch = !query
-        || `${item.type} ${item.summary} ${item.justification}`
+        || `${item.code} ${item.type} ${item.summary} ${item.justification}`
           .toLocaleLowerCase('es-MX')
           .includes(query)
       const matchesStatus = statusFilter === 'all' || item.status === statusFilter
@@ -120,28 +164,38 @@ const ClientValidations = () => {
   const submitDecision = async ({ decision, observations }) => {
     if (!reviewingItem) return
     const isDeliverable = reviewResource === 'deliverables'
-    const apiDecision = decision === 'approved' ? 'approved' : 'rejected'
-    const reason = observations.trim()
+    const isApproved = decision === 'approved'
+    const reason = String(observations ?? '').trim()
     setIsSavingId(reviewingItem.id)
     setError('')
     try {
-      const userId = String(user?.id ?? user?.email ?? '')
-      const endpoint = isDeliverable ? 'deliverables' : 'modifications'
-      const updatedItem = unwrapApiResponse(await httpClient.patch(
-        `/client/${endpoint}/${encodeURIComponent(reviewingItem.id)}/decision?projectId=${encodeURIComponent(activeProjectId)}&userId=${encodeURIComponent(userId)}`,
-        { projectId: activeProjectId, userId, decision: apiDecision, reason },
-      ))
-      const updateItems = (items) => items.map((current) => (
-        current.id === updatedItem.id ? updatedItem : current
-      ))
-      if (isDeliverable) setDeliverables(updateItems)
-      else setModifications(updateItems)
+      if (isDeliverable) {
+        const backendDecision = isApproved ? 'aprobado' : 'rechazado'
+        await httpClient.patch(
+          `/cliente/entregables/${encodeURIComponent(reviewingItem.id)}/dictaminar`,
+          {
+            decision: backendDecision,
+            comentarios: reason || null,
+          },
+        )
+      } else {
+        const backendEstado = isApproved ? 'aprobada' : 'rechazada'
+        await httpClient.patch(
+          `/cliente/modificaciones/${encodeURIComponent(reviewingItem.id)}/dictaminar`,
+          {
+            estado: backendEstado,
+            comentarios_cliente: reason || null,
+          },
+        )
+      }
+
+      await loadValidations()
       setIsReviewModalOpen(false)
       setReviewingItem(null)
       await Swal.fire({
         icon: 'success',
-        title: apiDecision === 'approved' ? 'Aprobación registrada' : 'Rechazo registrado',
-        text: 'El panel del proyecto reflejará el nuevo estado.',
+        title: isApproved ? 'Aprobación registrada' : 'Rechazo registrado',
+        text: 'La decisión quedó registrada en la base de datos y bitácora.',
         timer: 1700,
         showConfirmButton: false,
       })
@@ -241,7 +295,7 @@ const ClientValidations = () => {
   ]
 
   const modificationColumns = [
-    { key: 'id', label: 'ID' },
+    { key: 'code', label: 'ID' },
     { key: 'type', label: 'Tipo' },
     {
       key: 'summary',
@@ -377,6 +431,13 @@ const ClientValidations = () => {
                 <option value="rejected">Rechazado</option>
               </select>
             </label>
+            <ExportToolbar
+              columns={activeTab === 'deliverables' ? deliverableColumns : modificationColumns}
+              filename={activeTab === 'deliverables' ? 'entregables-proyecto' : 'solicitudes-cambio'}
+              label="Exportar"
+              rows={activeTab === 'deliverables' ? filteredDeliverables : filteredModifications}
+              variant="dropdown"
+            />
           </div>
         </div>
         {activeTab === 'deliverables'

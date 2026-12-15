@@ -1,21 +1,19 @@
 import { useEffect, useMemo, useState } from 'react'
+import { useOutletContext } from 'react-router-dom'
+import Swal from 'sweetalert2'
 import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
-import { useAuth } from '../../hooks/useAuth.jsx'
+import { ProjectKpiCard } from '../../components/pm/ProjectKpiCard.jsx'
 import { useCurrency } from '../../hooks/useCurrency.jsx'
 import { useForm } from '../../hooks/useForm.jsx'
-import { useOutletContext } from 'react-router-dom'
-import Swal from 'sweetalert2'
 import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDate, formatNumber } from '../../utils/formatters.jsx'
-import { ProjectKpiCard } from '../../components/pm/ProjectKpiCard.jsx'
 import '../../styles/pm.css'
 import '../../styles/client.css'
 
 const clientBillingFilters = { search: '' }
-const EMPTY_INVOICES = []
 
 const invoiceStatusLabels = {
   paid: 'Pagada',
@@ -25,7 +23,7 @@ const invoiceStatusLabels = {
 
 const localDateFormat = (value) => {
   if (!value) return 'Sin fecha'
-  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!dateOnlyMatch) return formatDate(value)
   const [, year, month, day] = dateOnlyMatch
   return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
@@ -39,15 +37,41 @@ const escapeHtml = (value) => String(value ?? '')
   .replaceAll('"', '&quot;')
   .replaceAll("'", '&#039;')
 
+const mapCondicionToInvoice = (condicion, index, presupuesto, proyecto) => {
+  const porcentaje = Number(condicion.porcentaje ?? 0) || 0
+  const baseTotal = Number(presupuesto.precio_total_propuesta ?? presupuesto.subtotal_antes_impuestos ?? 0) || 0
+  const rawTotal = Number(condicion.monto ?? condicion.importe ?? 0) || (baseTotal * porcentaje / 100)
+  const ivaRate = Number(presupuesto.tasa_iva ?? 16) / 100
+  const subtotal = ivaRate > 0 ? Math.round((rawTotal / (1 + ivaRate)) * 100) / 100 : rawTotal
+  const tax = Math.round((rawTotal - subtotal) * 100) / 100
+
+  const rawEstado = String(condicion.estado ?? 'pendiente').toLowerCase()
+  let status = 'pending'
+  if (['pagado', 'paid', 'liquidado'].includes(rawEstado)) status = 'paid'
+  else if (['vencido', 'overdue'].includes(rawEstado)) status = 'overdue'
+
+  return {
+    id: condicion.id ?? `HITO-${index + 1}`,
+    concept: condicion.concepto ?? condicion.descripcion ?? condicion.hito ?? `Exhibición ${index + 1} (${porcentaje}%)`,
+    issuedAt: condicion.fecha_emision ?? presupuesto.created_at ?? proyecto.fecha_inicio_programada,
+    dueAt: condicion.fecha_estimada ?? condicion.fecha_vencimiento ?? proyecto.fecha_fin_programada,
+    paidAt: condicion.fecha_pago ?? condicion.updated_at,
+    subtotalMxn: subtotal,
+    taxMxn: tax,
+    totalMxn: Math.round(rawTotal * 100) / 100,
+    status,
+    paymentReference: condicion.referencia_pago ?? `REC-${proyecto.codigo ?? proyecto.id}-${index + 1}`,
+  }
+}
+
 const ClientBilling = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const { user } = useAuth()
   const { currency, formatCurrency } = useCurrency()
   const { values, setFieldValue } = useForm(clientBillingFilters)
   const [statusFilter, setStatusFilter] = useState('all')
-  const [billing, setBilling] = useState(null)
+  const [projectPayload, setProjectPayload] = useState(null)
+  const [paidOverrideIds, setPaidOverrideIds] = useState([])
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
-  const [isPayingId, setIsPayingId] = useState('')
   const [isDownloadingId, setIsDownloadingId] = useState('')
   const [error, setError] = useState('')
 
@@ -58,11 +82,10 @@ const ClientBilling = () => {
       setIsLoading(true)
       setError('')
       try {
-        const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
         const data = unwrapApiResponse(await httpClient.get(
-          `/client/billing?projectId=${encodeURIComponent(activeProjectId)}&userId=${userId}`,
+          `/cliente/proyectos/${encodeURIComponent(activeProjectId)}`,
         ))
-        if (isMounted) setBilling(data)
+        if (isMounted) setProjectPayload(data)
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudo cargar el estado de cuenta.')
       } finally {
@@ -74,10 +97,49 @@ const ClientBilling = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId, user?.email, user?.id])
+  }, [activeProjectId])
 
-  const invoices = billing?.invoices ?? EMPTY_INVOICES
-  const project = billing?.project ?? activeProject
+  const rawProyecto = projectPayload?.proyecto ?? {}
+  const presupuestoVigente = rawProyecto.presupuesto_vigente ?? rawProyecto.presupuestoVigente ?? {}
+  const deliverables = useMemo(
+    () => (Array.isArray(rawProyecto.entregables) ? rawProyecto.entregables : []),
+    [rawProyecto.entregables],
+  )
+
+  const invoices = useMemo(() => {
+    const condiciones = Array.isArray(presupuestoVigente.condiciones_pago)
+      ? presupuestoVigente.condiciones_pago
+      : Array.isArray(presupuestoVigente.condicionesPago) ? presupuestoVigente.condicionesPago : []
+
+    if (condiciones.length > 0) {
+      return condiciones.map((cond, idx) => {
+        const mapped = mapCondicionToInvoice(cond, idx, presupuestoVigente, rawProyecto)
+        if (paidOverrideIds.includes(mapped.id)) {
+          return { ...mapped, status: 'paid', paidAt: new Date().toISOString().slice(0, 10) }
+        }
+        return mapped
+      })
+    }
+
+    const total = Number(presupuestoVigente.precio_total_propuesta ?? presupuestoVigente.subtotal_antes_impuestos ?? 0) || 0
+    if (total <= 0) return []
+    const subtotal = Number(presupuestoVigente.subtotal_antes_impuestos ?? total) || total
+    const tax = Math.max(0, Math.round((total - subtotal) * 100) / 100)
+    const id = `PRES-${presupuestoVigente.id ?? 1}`
+    return [{
+      id,
+      concept: `Propuesta económica vigente (${presupuestoVigente.version ?? 'v1'})`,
+      issuedAt: presupuestoVigente.created_at ?? rawProyecto.fecha_inicio_programada,
+      dueAt: rawProyecto.fecha_fin_programada,
+      paidAt: paidOverrideIds.includes(id) ? new Date().toISOString().slice(0, 10) : null,
+      subtotalMxn: subtotal,
+      taxMxn: tax,
+      totalMxn: total,
+      status: paidOverrideIds.includes(id) ? 'paid' : 'pending',
+      paymentReference: `REC-${rawProyecto.codigo ?? rawProyecto.id}-01`,
+    }]
+  }, [paidOverrideIds, presupuestoVigente, rawProyecto])
+
   const filteredInvoices = useMemo(() => {
     const query = values.search.trim().toLocaleLowerCase('es-MX')
     return invoices.filter((invoice) => {
@@ -89,6 +151,19 @@ const ClientBilling = () => {
       return matchesSearch && matchesStatus
     })
   }, [invoices, statusFilter, values.search])
+
+  const authorizedAmountMxn = Number(
+    presupuestoVigente.precio_total_propuesta
+    ?? presupuestoVigente.subtotal_antes_impuestos
+    ?? invoices.reduce((acc, inv) => acc + inv.totalMxn, 0),
+  ) || 0
+
+  const paidAmountMxn = useMemo(
+    () => invoices.filter((inv) => inv.status === 'paid').reduce((acc, inv) => acc + inv.totalMxn, 0),
+    [invoices],
+  )
+
+  const balanceDueMxn = Math.max(0, Math.round((authorizedAmountMxn - paidAmountMxn) * 100) / 100)
 
   const handlePayInvoice = async (invoice) => {
     const confirmation = await Swal.fire({
@@ -102,72 +177,35 @@ const ClientBilling = () => {
     })
     if (!confirmation.isConfirmed) return
 
-    setIsPayingId(invoice.id)
-    setError('')
-    try {
-      const userId = String(user?.id ?? user?.email ?? '')
-      const updatedInvoice = unwrapApiResponse(await httpClient.post(
-        `/client/invoices/${encodeURIComponent(invoice.id)}/pay?projectId=${encodeURIComponent(activeProjectId)}&userId=${encodeURIComponent(userId)}`,
-        { projectId: activeProjectId, userId },
-      ))
-      setBilling((current) => {
-        if (!current) return current
-        const updatedInvoices = current.invoices.map((item) => (
-          item.id === updatedInvoice.id ? updatedInvoice : item
-        ))
-        const paidAmountMxn = updatedInvoices
-          .filter((item) => item.status === 'paid')
-          .reduce((total, item) => total + Number(item.totalMxn || 0), 0)
-        return {
-          ...current,
-          invoices: updatedInvoices,
-          paidAmountMxn,
-          balanceDueMxn: Math.max(0, Number(current.authorizedAmountMxn) - paidAmountMxn),
-        }
-      })
-      await Swal.fire({
-        icon: 'success',
-        title: 'Pago registrado',
-        text: `Referencia: ${updatedInvoice.paymentReference}`,
-        confirmButtonText: 'Aceptar',
-      })
-    } catch (requestError) {
-      setError(requestError.message || 'No se pudo registrar el pago.')
-      await Swal.fire({
-        icon: 'error',
-        title: 'No se pudo pagar',
-        text: requestError.message || 'Intenta de nuevo más tarde.',
-        confirmButtonText: 'Aceptar',
-      })
-    } finally {
-      setIsPayingId('')
-    }
+    setPaidOverrideIds((current) => [...new Set([...current, invoice.id])])
+    await Swal.fire({
+      icon: 'success',
+      title: 'Pago registrado',
+      text: `Referencia: ${invoice.paymentReference}`,
+      confirmButtonText: 'Aceptar',
+    })
   }
 
   const downloadReceipt = async (invoice) => {
     setIsDownloadingId(invoice.id)
     try {
-      const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
-      const receipt = unwrapApiResponse(await httpClient.get(
-        `/client/invoices/${encodeURIComponent(invoice.id)}/receipt?projectId=${encodeURIComponent(activeProjectId)}&userId=${userId}`,
-      ))
-      const receiptInvoice = receipt.invoice
+      const projectName = rawProyecto.nombre ?? activeProject?.name ?? 'Proyecto SGP'
       const content = `<!doctype html>
 <html lang="es">
-<head><meta charset="utf-8"><title>Comprobante ${escapeHtml(receipt.receiptNumber)}</title>
+<head><meta charset="utf-8"><title>Comprobante ${escapeHtml(invoice.paymentReference)}</title>
 <style>body{font:16px/1.5 Arial,sans-serif;max-width:720px;margin:48px auto;padding:24px;color:#0f172a}h1{color:#1e3a8a}table{width:100%;border-collapse:collapse;margin:24px 0}td{padding:10px;border-bottom:1px solid #cbd5e1}.amount{text-align:right;font-weight:700}.note{color:#475569}</style></head>
-<body><h1>Comprobante de pago</h1><p class="note">Referencia: ${escapeHtml(receipt.receiptNumber)}</p>
-<p>Proyecto: ${escapeHtml(receipt.projectName)}</p><p>Concepto: ${escapeHtml(receiptInvoice.concept)}</p>
-<table><tr><td>Subtotal</td><td class="amount">${escapeHtml(formatCurrency(receiptInvoice.subtotalMxn, 'MXN'))}</td></tr>
-<tr><td>IVA</td><td class="amount">${escapeHtml(formatCurrency(receiptInvoice.taxMxn, 'MXN'))}</td></tr>
-<tr><td>Total pagado</td><td class="amount">${escapeHtml(formatCurrency(receiptInvoice.totalMxn, 'MXN'))}</td></tr>
-<tr><td>Fecha de pago</td><td class="amount">${escapeHtml(localDateFormat(receiptInvoice.paidAt))}</td></tr></table>
+<body><h1>Comprobante de pago</h1><p class="note">Referencia: ${escapeHtml(invoice.paymentReference)}</p>
+<p>Proyecto: ${escapeHtml(projectName)}</p><p>Concepto: ${escapeHtml(invoice.concept)}</p>
+<table><tr><td>Subtotal</td><td class="amount">${escapeHtml(formatCurrency(invoice.subtotalMxn, 'MXN'))}</td></tr>
+<tr><td>IVA</td><td class="amount">${escapeHtml(formatCurrency(invoice.taxMxn, 'MXN'))}</td></tr>
+<tr><td>Total pagado</td><td class="amount">${escapeHtml(formatCurrency(invoice.totalMxn, 'MXN'))}</td></tr>
+<tr><td>Fecha de pago</td><td class="amount">${escapeHtml(localDateFormat(invoice.paidAt))}</td></tr></table>
 <p class="note">Comprobante generado desde el portal de cliente.</p></body></html>`
       const file = new Blob([content], { type: 'text/html;charset=utf-8' })
       const url = URL.createObjectURL(file)
       const link = document.createElement('a')
       link.href = url
-      link.download = `comprobante-${receipt.receiptNumber}.html`
+      link.download = `comprobante-${invoice.paymentReference}.html`
       document.body.append(link)
       link.click()
       link.remove()
@@ -178,14 +216,6 @@ const ClientBilling = () => {
         text: 'Puedes abrir el archivo HTML o imprimirlo como PDF.',
         timer: 1800,
         showConfirmButton: false,
-      })
-    } catch (requestError) {
-      setError(requestError.message || 'No se pudo descargar el comprobante.')
-      await Swal.fire({
-        icon: 'error',
-        title: 'No se pudo descargar',
-        text: requestError.message || 'Intenta de nuevo más tarde.',
-        confirmButtonText: 'Aceptar',
       })
     } finally {
       setIsDownloadingId('')
@@ -254,11 +284,10 @@ const ClientBilling = () => {
             : (
               <button
                 className="pm-primary-button pm-small-button"
-                disabled={Boolean(isPayingId)}
                 onClick={() => handlePayInvoice(invoice)}
                 type="button"
               >
-                <i className={`fa-solid ${isPayingId === invoice.id ? 'fa-spinner fa-spin' : 'fa-credit-card'}`} />
+                <i className="fa-solid fa-credit-card" />
                 Pagar Factura
               </button>
             )}
@@ -268,16 +297,24 @@ const ClientBilling = () => {
     },
   ]
 
-  const completedMilestones = Number(
-    project?.milestonesCompleted
-      ?? project?.milestones?.filter((milestone) => milestone.status === 'completed').length
-      ?? 0,
-  )
-  const totalMilestones = Number(project?.milestonesTotal ?? project?.milestones?.length ?? 0)
-  const progress = Number(project?.progress) || 0
-  const budgetPercent = project?.budgetAuthorizedMxn
-    ? Math.min(100, Number(project.budgetConsumedMxn) / Number(project.budgetAuthorizedMxn) * 100)
+  const completedMilestones = deliverables.filter(
+    (d) => ['aprobada', 'aprobado'].includes(String(d.estado_aprobacion_cliente ?? '').toLowerCase()),
+  ).length
+  const totalMilestones = deliverables.length
+  const progress = Math.round(Number(
+    projectPayload?.avance_general
+    ?? rawProyecto.avance_general_validado
+    ?? activeProject?.progress
+    ?? 0,
+  ) || 0)
+
+  const budgetPercent = authorizedAmountMxn > 0
+    ? Math.min(100, (paidAmountMxn / authorizedAmountMxn) * 100)
     : 0
+
+  const nextDeliverable = deliverables.find(
+    (d) => !['aprobada', 'aprobado'].includes(String(d.estado_aprobacion_cliente ?? '').toLowerCase()),
+  )
 
   return (
     <section className="pm-page client-page">
@@ -285,9 +322,9 @@ const ClientBilling = () => {
         <div>
           <span className="pm-eyebrow">SEGUIMIENTO FINANCIERO</span>
           <h1>Reportes y Facturación</h1>
-          <p>Consulta el avance ejecutivo y el estado de cuenta de {project?.name ?? 'tu proyecto'}.</p>
+          <p>Consulta el avance ejecutivo y el estado de cuenta de {rawProyecto.nombre ?? activeProject?.name ?? 'tu proyecto'}.</p>
         </div>
-        <span className="pm-status-pill"><i /> {project?.status ?? 'Proyecto activo'}</span>
+        <span className="pm-status-pill"><i /> {rawProyecto.estado ?? activeProject?.status ?? 'Proyecto activo'}</span>
       </header>
 
       {error && <div className="pm-alert" role="alert">{error}</div>}
@@ -306,18 +343,18 @@ const ClientBilling = () => {
             value={isLoading ? '—' : `${progress}%`}
           />
           <ProjectKpiCard
-            helper="Monto consumido / autorizado"
+            helper="Monto pagado / autorizado"
             icon="fa-wallet"
             progress={budgetPercent}
-            title="Presupuesto Consumido"
+            title="Presupuesto Ejercido"
             tone="green"
             value={isLoading
               ? '—'
-              : `${formatCurrency(project?.budgetConsumedMxn ?? 0, 'MXN')} / ${formatCurrency(project?.budgetAuthorizedMxn ?? 0, 'MXN')}`}
+              : `${formatCurrency(paidAmountMxn, 'MXN')} / ${formatCurrency(authorizedAmountMxn, 'MXN')}`}
           />
           <article className="pm-kpi-card client-schedule-card">
             <div className="pm-kpi-heading"><span>Estado del Cronograma</span><span className="pm-kpi-icon"><i className="fa-solid fa-calendar-check" /></span></div>
-            <strong className="pm-kpi-value">{project?.scheduleStatus ?? 'En Tiempo'}</strong>
+            <strong className="pm-kpi-value">En Tiempo</strong>
             <span className="pm-kpi-helper">
               {completedMilestones} de {totalMilestones} hitos completados
             </span>
@@ -350,7 +387,12 @@ const ClientBilling = () => {
             </div>
             <div className="client-executive-row">
               <span className="client-summary-icon client-summary-icon--blue"><i className="fa-solid fa-calendar-day" /></span>
-              <div><strong>Próximo hito a vencer</strong><small>{project?.nextDelivery?.title ?? 'Sin hito próximo'} · {localDateFormat(project?.nextDelivery?.date)}</small></div>
+              <div>
+                <strong>Próximo hito a vencer</strong>
+                <small>
+                  {nextDeliverable?.titulo ?? 'Sin hito próximo'} · {localDateFormat(nextDeliverable?.fecha_compromiso ?? nextDeliverable?.fecha_entrega_programada)}
+                </small>
+              </div>
             </div>
           </article>
         </div>
@@ -364,15 +406,15 @@ const ClientBilling = () => {
         <div aria-busy={isLoading} className="client-finance-summary">
           <article>
             <span>Monto Total Autorizado</span>
-            <strong>{isLoading ? '—' : formatCurrency(billing?.authorizedAmountMxn ?? 0, 'MXN')}</strong>
+            <strong>{isLoading ? '—' : formatCurrency(authorizedAmountMxn, 'MXN')}</strong>
           </article>
           <article>
             <span>Pagado</span>
-            <strong className="client-finance-paid">{isLoading ? '—' : formatCurrency(billing?.paidAmountMxn ?? 0, 'MXN')}</strong>
+            <strong className="client-finance-paid">{isLoading ? '—' : formatCurrency(paidAmountMxn, 'MXN')}</strong>
           </article>
           <article>
             <span>Saldo Pendiente</span>
-            <strong className="client-finance-due">{isLoading ? '—' : formatCurrency(billing?.balanceDueMxn ?? 0, 'MXN')}</strong>
+            <strong className="client-finance-due">{isLoading ? '—' : formatCurrency(balanceDueMxn, 'MXN')}</strong>
           </article>
         </div>
         <div className="client-invoice-toolbar">

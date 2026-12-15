@@ -73,8 +73,10 @@ class ClientePortalController extends Controller
             'comentarios' => ['nullable', 'string'],
         ]);
 
+        $estadoCliente = $datos['decision'] === 'aprobado' ? 'aprobada' : 'rechazada';
+
         $entregable->update([
-            'estado_aprobacion_cliente' => $datos['decision'],
+            'estado_aprobacion_cliente' => $estadoCliente,
             'aprobado_cliente_por'      => $request->user()->id,
             'aprobado_cliente_en'       => now(),
         ]);
@@ -82,7 +84,7 @@ class ClientePortalController extends Controller
         RevisionEntregable::create([
             'entregable_id'            => $entregable->id,
             'revisor_id'               => $request->user()->id,
-            'etapa_revision'           => 'cliente',
+            'etapa_revision'           => 'aprobacion_cliente',
             'decision'                 => $datos['decision'],
             'avance_validado_asignado' => $entregable->avance_validado,
             'comentarios'              => $datos['comentarios'] ?? null,

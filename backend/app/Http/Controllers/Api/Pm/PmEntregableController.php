@@ -64,6 +64,7 @@ class PmEntregableController extends Controller
 
         $entregable = Entregable::create([
             ...$datos,
+            'fecha_inicio_programada'   => $datos['fecha_inicio_programada'] ?? now()->toDateString(),
             'proyecto_id'               => $proyecto->id,
             'estado'                    => 'pendiente',
             'estado_aprobacion_cliente' => $requiereCliente ? 'pendiente' : 'no_requerida',

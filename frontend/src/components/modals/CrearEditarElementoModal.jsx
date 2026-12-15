@@ -11,6 +11,8 @@ const deliverableValues = {
   status: 'pending',
   estimatedHours: '0',
   progress: '0',
+  weightPercentage: '0',
+  requiresClientApproval: true,
 }
 
 const memberValues = {
@@ -72,7 +74,12 @@ const CrearEditarElementoModal = ({
       commercialRateMxn: { required: true },
       internalRateMxn: { required: true },
     }
-    : { title: { required: true, minLength: 3 }, dueDate: { required: true }, acceptanceCriteria: { required: true, minLength: 5 } }
+    : {
+      title: { required: true, minLength: 3 },
+      responsibleId: { required: true },
+      dueDate: { required: true },
+      acceptanceCriteria: { required: true, minLength: 5 },
+    }
   const { values, errors, handleChange, setFieldValue, reset, validate } = useForm(defaults, rules)
 
   useEffect(() => {
@@ -81,12 +88,16 @@ const CrearEditarElementoModal = ({
     reset({
       ...defaults,
       ...formValue,
+      responsibleId: String(formValue.responsibleId ?? formValue.responsable_id ?? ''),
+      dueDate: String(formValue.dueDate ?? '').slice(0, 10),
       usuario_id: String(formValue.usuario_id ?? ''),
       perfil_profesional_id: String(formValue.perfil_profesional_id ?? ''),
       commercialRateMxn: String(formValue.commercialRateMxn ?? ''),
       internalRateMxn: String(formValue.internalRateMxn ?? ''),
       estimatedHours: String(formValue.estimatedHours ?? 0),
       progress: String(formValue.progress ?? 0),
+      weightPercentage: String(formValue.weightPercentage ?? formValue.peso_porcentaje ?? 0),
+      requiresClientApproval: Boolean(formValue.requiresClientApproval ?? formValue.requiere_aprobacion_cliente ?? true),
     })
   }, [defaults, initialValue, open, reset])
 
@@ -117,13 +128,15 @@ const CrearEditarElementoModal = ({
 
     const estimatedHours = Number(values.estimatedHours)
     const progress = Number(values.progress ?? 0)
+    const weightPercentage = Number(values.weightPercentage ?? 0)
     const commercialRateMxn = Number(values.commercialRateMxn)
     const internalRateMxn = Number(values.internalRateMxn)
     const validNumericValues = Number.isFinite(estimatedHours) && estimatedHours >= 0
       && (isMember
         ? Number.isFinite(commercialRateMxn) && commercialRateMxn > 0
           && Number.isFinite(internalRateMxn) && internalRateMxn >= 0
-        : Number.isFinite(progress) && progress >= 0 && progress <= 100)
+        : Number.isFinite(progress) && progress >= 0 && progress <= 100
+          && Number.isFinite(weightPercentage) && weightPercentage >= 0 && weightPercentage <= 100)
 
     if (!validNumericValues) {
       await Swal.fire({
@@ -131,7 +144,7 @@ const CrearEditarElementoModal = ({
         title: 'Revisa los valores',
         text: isMember
           ? 'La tarifa comercial debe ser mayor a cero, el costo interno no negativo y las horas no negativas.'
-          : 'Las horas deben ser no negativas y el avance debe estar entre 0% y 100%.',
+          : 'Las horas deben ser no negativas y tanto el avance como el peso deben estar entre 0% y 100%.',
         confirmButtonText: 'Entendido',
       })
       return
@@ -143,21 +156,18 @@ const CrearEditarElementoModal = ({
       text: 'Confirma que la información es correcta.',
       showCancelButton: true,
       confirmButtonText: initialValue?.id ? 'Guardar cambios' : 'Confirmar',
-      cancelButtonText: 'Seguir editando',
+      cancelButtonText: 'Cancelar',
     })
-    if (!confirmation.isConfirmed) return
 
+    if (!confirmation.isConfirmed) return
     await onSubmit({
       ...values,
-      ...(isMember
-        ? {
-          usuario_id: values.usuario_id ? Number(values.usuario_id) : undefined,
-          perfil_profesional_id: values.perfil_profesional_id ? Number(values.perfil_profesional_id) : undefined,
-          commercialRateMxn,
-          internalRateMxn,
-        }
-        : { progress, status: values.status === 'approved' ? 'approved' : values.status }),
       estimatedHours,
+      progress,
+      weightPercentage,
+      requiresClientApproval: Boolean(values.requiresClientApproval),
+      commercialRateMxn,
+      internalRateMxn,
     })
   }
 
@@ -166,29 +176,18 @@ const CrearEditarElementoModal = ({
     : initialValue?.id ? 'Editar entregable' : 'Crear entregable'
 
   return (
-    <BaseGlassModal
-      eyebrow={isMember ? 'EQUIPO DEL PROYECTO' : 'PLANIFICACIÓN DEL PROYECTO'}
-      onClose={onClose}
-      open={open}
-      size="wide"
-      title={title}
-    >
-      <form className="pm-form" noValidate onSubmit={handleSubmit}>
+    <BaseGlassModal eyebrow={isMember ? 'Equipo del proyecto' : 'Planificación del proyecto'} onClose={onClose} open={open} title={title}>
+      <form className="pm-modal-form" noValidate onSubmit={handleSubmit}>
         {isMember ? (
           <>
             {catalogUsers.length > 0 ? (
               <label className="pm-form-field">
-                <span>Colaborador</span>
-                <select
-                  aria-invalid={Boolean(errors.usuario_id)}
-                  name="usuario_id"
-                  onChange={handleUserSelect}
-                  value={values.usuario_id}
-                >
+                <span>Colaborador del catálogo</span>
+                <select aria-invalid={Boolean(errors.usuario_id)} name="usuario_id" onChange={handleUserSelect} value={values.usuario_id}>
                   <option value="">Selecciona un colaborador…</option>
-                  {catalogUsers.map((user) => (
-                    <option key={user.id} value={user.id}>
-                      {user.nombre ?? user.name} ({user.email})
+                  {catalogUsers.map((u) => (
+                    <option key={u.id} value={u.id}>
+                      {u.nombre ?? u.name} ({u.email})
                     </option>
                   ))}
                 </select>
@@ -204,17 +203,12 @@ const CrearEditarElementoModal = ({
 
             {catalogProfiles.length > 0 ? (
               <label className="pm-form-field">
-                <span>Perfil técnico</span>
-                <select
-                  aria-invalid={Boolean(errors.perfil_profesional_id)}
-                  name="perfil_profesional_id"
-                  onChange={handleProfileSelect}
-                  value={values.perfil_profesional_id}
-                >
+                <span>Perfil profesional</span>
+                <select aria-invalid={Boolean(errors.perfil_profesional_id)} name="perfil_profesional_id" onChange={handleProfileSelect} value={values.perfil_profesional_id}>
                   <option value="">Selecciona un perfil…</option>
-                  {catalogProfiles.map((profile) => (
-                    <option key={profile.id} value={profile.id}>
-                      {profile.nombre} ({profile.codigo})
+                  {catalogProfiles.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.nombre} ({p.codigo})
                     </option>
                   ))}
                 </select>
@@ -222,8 +216,8 @@ const CrearEditarElementoModal = ({
               </label>
             ) : (
               <label className="pm-form-field">
-                <span>Perfil técnico</span>
-                <input aria-invalid={Boolean(errors.profile)} name="profile" onChange={handleChange} placeholder="Ej. Desarrollador Backend" value={values.profile} />
+                <span>Perfil o rol</span>
+                <input aria-invalid={Boolean(errors.profile)} name="profile" onChange={handleChange} value={values.profile} />
                 {errors.profile && <small className="pm-field-error">{errors.profile}</small>}
               </label>
             )}
@@ -255,10 +249,14 @@ const CrearEditarElementoModal = ({
             <div className="pm-form-grid">
               <label className="pm-form-field">
                 <span>Responsable</span>
-                <select name="responsibleId" onChange={handleChange} value={values.responsibleId}>
-                  <option value="">Sin asignar</option>
-                  {members.map((member) => <option key={member.id} value={member.id}>{member.name}</option>)}
+                <select aria-invalid={Boolean(errors.responsibleId)} name="responsibleId" onChange={handleChange} value={values.responsibleId}>
+                  <option value="">Selecciona responsable…</option>
+                  {members.map((member) => {
+                    const userVal = member.userId ?? member.id
+                    return <option key={member.id} value={userVal}>{member.name}</option>
+                  })}
                 </select>
+                {errors.responsibleId && <small className="pm-field-error">{errors.responsibleId}</small>}
               </label>
               <label className="pm-form-field">
                 <span>Fecha límite</span>
@@ -273,23 +271,28 @@ const CrearEditarElementoModal = ({
             </label>
             <div className="pm-form-grid pm-form-grid--three">
               <label className="pm-form-field">
-                <span>Estado</span>
-                <select name="status" onChange={handleChange} value={values.status}>
-                  <option value="pending">Pendiente</option>
-                  <option value="in_progress">En proceso</option>
-                  <option value="approved">Aprobado</option>
-                  <option value="returned">Devuelto</option>
-                </select>
-              </label>
-              <label className="pm-form-field">
                 <span>Horas estimadas</span>
                 <input min="0" name="estimatedHours" onChange={handleChange} type="number" value={values.estimatedHours} />
+              </label>
+              <label className="pm-form-field">
+                <span>Peso (%)</span>
+                <input max="100" min="0" name="weightPercentage" onChange={handleChange} step="0.01" type="number" value={values.weightPercentage} />
               </label>
               <label className="pm-form-field">
                 <span>Avance (%)</span>
                 <input max="100" min="0" name="progress" onChange={handleChange} type="number" value={values.progress} />
               </label>
             </div>
+            <label className="pm-form-field" style={{ flexDirection: 'row', alignItems: 'center', gap: '0.6rem', cursor: 'pointer' }}>
+              <input
+                checked={Boolean(values.requiresClientApproval)}
+                name="requiresClientApproval"
+                onChange={(e) => setFieldValue('requiresClientApproval', e.target.checked)}
+                type="checkbox"
+                style={{ width: 'auto' }}
+              />
+              <span>Requiere aprobación del cliente (mostrar en Portal del Cliente)</span>
+            </label>
           </>
         )}
         <div className="pm-modal-actions">

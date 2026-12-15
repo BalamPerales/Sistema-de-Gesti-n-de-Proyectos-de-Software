@@ -78,6 +78,8 @@ const normalizeDeliverable = (item) => {
       ?? '',
     progress: Number.isFinite(rawProgress) ? Math.min(100, Math.max(0, rawProgress)) : 0,
     estimatedHours: Number.isFinite(rawEstimatedHours) ? Math.max(0, rawEstimatedHours) : 0,
+    weightPercentage: Number(item.weightPercentage ?? item.peso_porcentaje ?? 0),
+    requiresClientApproval: Boolean(item.requiresClientApproval ?? item.requiere_aprobacion_cliente ?? true),
     status: item.status ?? item.estado ?? 'pending',
   }
 }
@@ -103,23 +105,40 @@ const Deliverables = () => {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!activeProjectId || !token) return undefined
+    if (!activeProjectId) return undefined
 
     let isMounted = true
     const loadData = async () => {
       setIsLoading(true)
       setError('')
       try {
-        const payload = unwrapApiResponse(
-          await httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
-        )
+        const [projectRes, catalogsRes] = await Promise.allSettled([
+          httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
+          httpClient.get('/pm/catalogos'),
+        ])
+        if (projectRes.status === 'rejected') throw projectRes.reason
+
+        const payload = unwrapApiResponse(projectRes.value)
         const proyecto = payload?.proyecto ?? payload ?? {}
         const rawDeliverables = Array.isArray(proyecto.entregables) ? proyecto.entregables : []
         const rawMembers = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
 
+        const catData = catalogsRes.status === 'fulfilled' ? unwrapApiResponse(catalogsRes.value) : {}
+        const catalogCollaborators = Array.isArray(catData?.colaboradores) ? catData.colaboradores : []
+
+        const normalizedTeam = rawMembers.map(normalizeMember)
+        const seenUserIds = new Set(normalizedTeam.map((m) => String(m.userId)))
+        const extraCollaborators = catalogCollaborators
+          .filter((u) => !seenUserIds.has(String(u.id)))
+          .map((u) => ({
+            id: `cat-${u.id}`,
+            userId: u.id,
+            name: u.nombre ?? u.name ?? u.email,
+          }))
+
         if (isMounted) {
           setDeliverables(rawDeliverables.map(normalizeDeliverable))
-          setMembers(rawMembers.map(normalizeMember))
+          setMembers([...normalizedTeam, ...extraCollaborators])
         }
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar los entregables.')
@@ -132,7 +151,7 @@ const Deliverables = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId, token])
+  }, [activeProjectId])
 
   const getResponsibleName = (item) => {
     if (item.responsibleName) return item.responsibleName
@@ -188,25 +207,19 @@ const Deliverables = () => {
     }
     setIsSaving(true)
     try {
-      const nextProgress = formValues.status === 'approved' ? 100 : progress
       const payload = {
-        ...formValues,
-        projectId: activeProjectId,
-        proyecto_id: activeProjectId,
+        tipo: 'entregable',
         titulo: formValues.title,
         criterios_aceptacion: formValues.acceptanceCriteria,
-        responsable_id: formValues.responsibleId || null,
-        fecha_entrega: formValues.dueDate || null,
-        fecha_fin_programada: formValues.dueDate || null,
+        responsable_id: Number(formValues.responsibleId),
+        peso_porcentaje: Number(formValues.weightPercentage ?? 0),
         horas_estimadas: estimatedHours,
-        estimatedHours,
-        porcentaje_avance: nextProgress,
-        progress: nextProgress,
-        estado: formValues.status,
+        fecha_fin_programada: formValues.dueDate || null,
+        requiere_aprobacion_cliente: Boolean(formValues.requiresClientApproval),
       }
       const rawSaved = unwrapApiResponse(editingItem
-        ? await httpClient.put(`/pm/deliverables/${editingItem.id}?projectId=${encodeURIComponent(activeProjectId)}`, payload)
-        : await httpClient.post('/pm/deliverables', payload))
+        ? await httpClient.put(`/pm/entregables/${editingItem.id}`, payload)
+        : await httpClient.post(`/pm/proyectos/${encodeURIComponent(activeProjectId)}/entregables`, payload))
       const savedItem = normalizeDeliverable(rawSaved?.entregable ?? rawSaved ?? payload)
 
       setDeliverables((current) => editingItem
@@ -250,20 +263,16 @@ const Deliverables = () => {
   const submitReview = async ({ decision, observations }) => {
     if (!reviewingItem) return
     const status = decision
+    const decisionApi = status === 'approved' ? 'aprobado' : 'requiere_correcciones'
     setIsReviewing(true)
     try {
-      const nextProgress = status === 'approved' ? 100 : reviewingItem.progress
+      const nextProgress = decisionApi === 'aprobado' ? 100 : Number(reviewingItem.progress || 0)
       const rawUpdated = unwrapApiResponse(await httpClient.patch(
-        `/pm/deliverables/${reviewingItem.id}?projectId=${encodeURIComponent(activeProjectId)}`,
+        `/pm/entregables/${reviewingItem.id}/validar`,
         {
-          projectId: activeProjectId,
-          proyecto_id: activeProjectId,
-          status,
-          estado: status,
-          progress: nextProgress,
-          porcentaje_avance: nextProgress,
-          reviewNote: observations,
-          observaciones: observations,
+          decision: decisionApi,
+          avance_validado_asignado: nextProgress,
+          comentarios: observations || null,
         },
       ))
       const updatedItem = normalizeDeliverable(rawUpdated?.entregable ?? rawUpdated ?? {

@@ -3,7 +3,6 @@ import { Link, useOutletContext } from 'react-router-dom'
 import { httpClient } from '../../api/httpClient.jsx'
 import { ProjectKpiCard } from '../../components/pm/ProjectKpiCard.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
-import { useAuth } from '../../hooks/useAuth.jsx'
 import { useCurrency } from '../../hooks/useCurrency.jsx'
 import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDate, formatNumber } from '../../utils/formatters.jsx'
@@ -16,22 +15,49 @@ const milestoneLabels = {
   pending: 'Pendiente',
 }
 
-const EMPTY_DELIVERABLE_COUNTS = { approved: 0, pending: 0, inProgress: 0 }
+const projectStatusLabels = {
+  planeacion: 'Planeación',
+  en_ejecucion: 'En Ejecución',
+  en_proceso: 'En Proceso',
+  en_revision: 'En Revisión',
+  en_pausa: 'En Pausa',
+  cerrado: 'Cerrado',
+  cancelado: 'Cancelado',
+}
 
 const localDateFormat = (value) => {
   if (!value) return 'Sin fecha'
-  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})$/)
+  const dateOnlyMatch = String(value).match(/^(\d{4})-(\d{2})-(\d{2})/)
   if (!dateOnlyMatch) return formatDate(value)
   const [, year, month, day] = dateOnlyMatch
   return new Intl.DateTimeFormat('es-MX', { day: '2-digit', month: 'short', year: 'numeric' })
     .format(new Date(Number(year), Number(month) - 1, Number(day)))
 }
 
+const resolveDeliverableBucket = (deliverable) => {
+  const clientStatus = String(deliverable.estado_aprobacion_cliente ?? '').toLowerCase()
+  const internalStatus = String(deliverable.estado ?? '').toLowerCase()
+  if (['aprobada', 'aprobado'].includes(clientStatus) || internalStatus === 'aprobado_cliente') return 'approved'
+  if (
+    clientStatus === 'pendiente'
+    || (!clientStatus && ['en_revision_cliente', 'enviado_cliente', 'listo_cliente', 'aprobado_pm'].includes(internalStatus))
+  ) {
+    return 'pending'
+  }
+  return 'inProgress'
+}
+
+const resolveMilestoneStatus = (deliverable) => {
+  const bucket = resolveDeliverableBucket(deliverable)
+  if (bucket === 'approved') return 'completed'
+  const progress = Number(deliverable.avance_validado ?? deliverable.avance_reportado ?? 0)
+  return progress > 0 || bucket === 'pending' ? 'in_progress' : 'pending'
+}
+
 const ClientDashboard = () => {
   const { activeProjectId, activeProject } = useOutletContext()
-  const { user } = useAuth()
   const { formatCurrency } = useCurrency()
-  const [dashboard, setDashboard] = useState(null)
+  const [projectPayload, setProjectPayload] = useState(null)
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [error, setError] = useState('')
 
@@ -43,11 +69,10 @@ const ClientDashboard = () => {
       setIsLoading(true)
       setError('')
       try {
-        const userId = encodeURIComponent(user?.id ?? user?.email ?? '')
         const data = unwrapApiResponse(await httpClient.get(
-          `/client/dashboard?projectId=${encodeURIComponent(activeProjectId)}&userId=${userId}`,
+          `/cliente/proyectos/${encodeURIComponent(activeProjectId)}`,
         ))
-        if (isMounted) setDashboard(data)
+        if (isMounted) setProjectPayload(data)
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudo cargar el panel del proyecto.')
       } finally {
@@ -59,17 +84,102 @@ const ClientDashboard = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId, user?.email, user?.id])
+  }, [activeProjectId])
 
-  const project = dashboard?.project ?? activeProject
-  const pendingActions = dashboard?.pendingActions ?? []
-  const milestones = dashboard?.milestones ?? []
-  const nextDelivery = dashboard?.nextDelivery
-  const budgetPercent = project?.budgetAuthorizedMxn
-    ? Math.min(100, Number(project.budgetConsumedMxn) / Number(project.budgetAuthorizedMxn) * 100)
+  const rawProyecto = projectPayload?.proyecto ?? {}
+  const deliverables = useMemo(
+    () => (Array.isArray(rawProyecto.entregables) ? rawProyecto.entregables : []),
+    [rawProyecto.entregables],
+  )
+  const modifications = useMemo(
+    () => (Array.isArray(rawProyecto.solicitudes_modificacion) ? rawProyecto.solicitudes_modificacion : []),
+    [rawProyecto.solicitudes_modificacion],
+  )
+  const presupuestoVigente = rawProyecto.presupuesto_vigente ?? rawProyecto.presupuestoVigente ?? {}
+  const condicionesPago = Array.isArray(presupuestoVigente.condiciones_pago)
+    ? presupuestoVigente.condiciones_pago
+    : Array.isArray(presupuestoVigente.condicionesPago) ? presupuestoVigente.condicionesPago : []
+
+  const authorizedBudget = Number(
+    presupuestoVigente.precio_total_propuesta
+    ?? presupuestoVigente.subtotal_antes_impuestos
+    ?? activeProject?.budgetAuthorizedMxn
+    ?? 0,
+  ) || 0
+
+  const paidOrConsumedBudget = useMemo(() => {
+    if (condicionesPago.length > 0) {
+      return condicionesPago
+        .filter((c) => ['pagado', 'paid', 'liquidado'].includes(String(c.estado ?? '').toLowerCase()))
+        .reduce((acc, c) => acc + (Number(c.monto ?? c.importe ?? 0) || 0), 0)
+    }
+    return Number(activeProject?.budgetConsumedMxn ?? 0) || 0
+  }, [activeProject?.budgetConsumedMxn, condicionesPago])
+
+  const deliverableCounts = useMemo(() => {
+    return deliverables.reduce(
+      (acc, item) => {
+        const bucket = resolveDeliverableBucket(item)
+        acc[bucket] += 1
+        return acc
+      },
+      { approved: 0, pending: 0, inProgress: 0 },
+    )
+  }, [deliverables])
+
+  const pendingActions = useMemo(() => {
+    const deliverableActions = deliverables
+      .filter((item) => resolveDeliverableBucket(item) === 'pending')
+      .map((item) => ({
+        id: item.id,
+        type: 'deliverable',
+        title: item.titulo ?? item.nombre ?? `Entregable #${item.id}`,
+        description: `Entrega comprometida: ${localDateFormat(item.fecha_compromiso ?? item.fecha_entrega_programada)}`,
+      }))
+
+    const modificationActions = modifications
+      .filter((mod) => String(mod.estado ?? '').toLowerCase() === 'pendiente_cliente')
+      .map((mod) => ({
+        id: mod.id,
+        type: 'change',
+        title: mod.titulo ?? mod.codigo ?? `Solicitud #${mod.id}`,
+        description: mod.descripcion ?? mod.justificacion ?? 'Solicitud de cambio pendiente de tu aprobación.',
+      }))
+
+    return [...deliverableActions, ...modificationActions]
+  }, [deliverables, modifications])
+
+  const milestones = useMemo(() => {
+    return deliverables.map((item) => ({
+      id: item.id,
+      title: item.titulo ?? item.nombre ?? `Entregable #${item.id}`,
+      date: item.fecha_compromiso ?? item.fecha_entrega_programada ?? item.fecha_fin_programada,
+      progress: Number(item.avance_validado ?? item.avance_reportado ?? 0) || 0,
+      status: resolveMilestoneStatus(item),
+    }))
+  }, [deliverables])
+
+  const nextDelivery = useMemo(() => {
+    const upcoming = milestones
+      .filter((m) => m.status !== 'completed' && m.date)
+      .sort((a, b) => String(a.date).localeCompare(String(b.date)))
+    return upcoming[0] ?? milestones[0] ?? null
+  }, [milestones])
+
+  const progress = Math.round(Number(
+    projectPayload?.avance_general
+    ?? rawProyecto.avance_general_validado
+    ?? activeProject?.avance_general_validado
+    ?? activeProject?.progress
+    ?? 0,
+  ) || 0)
+
+  const budgetPercent = authorizedBudget > 0
+    ? Math.min(100, (paidOrConsumedBudget / authorizedBudget) * 100)
     : 0
-  const deliverableCounts = dashboard?.deliverableCounts ?? EMPTY_DELIVERABLE_COUNTS
+
   const totalDeliverables = deliverableCounts.approved + deliverableCounts.pending + deliverableCounts.inProgress
+
   const donutSegments = useMemo(() => {
     const radius = 37
     const circumference = 2 * Math.PI * radius
@@ -118,15 +228,19 @@ const ClientDashboard = () => {
     },
   ]
 
+  const projectName = rawProyecto.nombre ?? activeProject?.name ?? 'tu proyecto'
+  const rawProjectStatus = String(rawProyecto.estado ?? activeProject?.status ?? '').toLowerCase()
+  const projectStatusLabel = projectStatusLabels[rawProjectStatus] ?? rawProyecto.estado ?? activeProject?.status ?? 'Proyecto activo'
+
   return (
     <section className="pm-page client-page">
       <header className="pm-page-header">
         <div>
           <span className="pm-eyebrow">SEGUIMIENTO PARA CLIENTES</span>
           <h1>Panel General</h1>
-          <p>Consulta avances, entregables, presupuesto y próximos hitos de {project?.name ?? 'tu proyecto'}.</p>
+          <p>Consulta avances, entregables, presupuesto y próximos hitos de {projectName}.</p>
         </div>
-        <span className="pm-status-pill"><i /> {project?.status ?? 'Proyecto activo'}</span>
+        <span className="pm-status-pill"><i /> {projectStatusLabel}</span>
       </header>
 
       {error && <div className="pm-alert" role="alert">{error}</div>}
@@ -134,29 +248,29 @@ const ClientDashboard = () => {
 
       <div aria-busy={isLoading} className="pm-kpi-grid client-kpi-grid">
         <ProjectKpiCard
-          helper="Avance reportado del proyecto"
+          helper="Avance validado del proyecto"
           icon="fa-chart-pie"
-          progress={Number(project?.progress) || 0}
+          progress={progress}
           title="Avance General"
           tone="blue"
-          value={isLoading ? '—' : `${Number(project?.progress) || 0}%`}
+          value={isLoading ? '—' : `${progress}%`}
         />
         <ProjectKpiCard
           helper="Requieren tu aprobación"
           icon="fa-file-circle-check"
           title="Entregables por Revisar"
           tone="amber"
-          value={isLoading ? '—' : formatNumber(dashboard?.pendingDeliverables ?? 0)}
+          value={isLoading ? '—' : formatNumber(deliverableCounts.pending)}
         />
         <ProjectKpiCard
-          helper="Consumo frente al monto autorizado"
+          helper="Pagado / monto autorizado"
           icon="fa-wallet"
           progress={budgetPercent}
-          title="Presupuesto Consumido"
+          title="Presupuesto Ejercido"
           tone="green"
           value={isLoading
             ? '—'
-            : `${formatCurrency(project?.budgetConsumedMxn ?? 0, 'MXN')} / ${formatCurrency(project?.budgetAuthorizedMxn ?? 0, 'MXN')}`}
+            : `${formatCurrency(paidOrConsumedBudget, 'MXN')} / ${formatCurrency(authorizedBudget, 'MXN')}`}
         />
         <ProjectKpiCard
           helper={nextDelivery?.title ?? 'No hay entregas próximas'}
