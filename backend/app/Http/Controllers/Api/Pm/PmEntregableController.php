@@ -142,7 +142,7 @@ class PmEntregableController extends Controller
         RevisionEntregable::create([
             'entregable_id'            => $entregable->id,
             'revisor_id'               => $request->user()->id,
-            'etapa_revision'           => 'interna_pm',
+            'etapa_revision'           => 'validacion_interna',
             'decision'                 => $datos['decision'],
             'avance_validado_asignado' => $datos['avance_validado_asignado'],
             'comentarios'              => $datos['comentarios'] ?? null,
