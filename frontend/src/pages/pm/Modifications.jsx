@@ -71,7 +71,7 @@ const Modifications = () => {
   const isProjectClosed = ['cerrado', 'cancelado'].includes(
     String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
   )
-  const { user } = useAuth()
+  const { token, user } = useAuth()
   const { formatCurrency } = useCurrency()
   const [requests, setRequests] = useState([])
   const [members, setMembers] = useState([])
@@ -84,7 +84,7 @@ const Modifications = () => {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!activeProjectId) return undefined
+    if (!activeProjectId || !token) return undefined
     let isMounted = true
     const loadRequests = async () => {
       setIsLoading(true)
@@ -117,7 +117,7 @@ const Modifications = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId])
+  }, [activeProjectId, token])
 
   const filteredRequests = useMemo(() => {
     const normalizedSearch = search.trim().toLocaleLowerCase('es-MX')

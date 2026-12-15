@@ -149,7 +149,7 @@ const getReportColumns = (reportType) => {
 
 const TechnicalSheetReports = () => {
   const { activeProjectId, activeProject, refreshProjects } = useOutletContext()
-  const { user } = useAuth()
+  const { token, user } = useAuth()
   const { currency, formatCurrency } = useCurrency()
   const [activeTab, setActiveTab] = useState('technical')
   const [reportData, setReportData] = useState(null)
@@ -166,7 +166,7 @@ const TechnicalSheetReports = () => {
   const [error, setError] = useState('')
 
   const fetchReportData = useCallback(async () => {
-    if (!activeProjectId) return null
+    if (!activeProjectId || !token) return null
     const id = encodeURIComponent(activeProjectId)
 
     const [projRes, delivRes, hoursRes, budRes, modRes] = await Promise.allSettled([
@@ -208,15 +208,15 @@ const TechnicalSheetReports = () => {
       name: rawProject.nombre ?? rawProject.name ?? 'Proyecto activo',
       status: rawProject.estado ?? rawProject.status ?? 'En Curso',
       scope: rawProject.descripcion ?? rawProject.alcance ?? rawProject.scope ?? '',
-      client: rawProject.cliente?.nombre ?? rawProject.cliente_nombre ?? rawProject.client ?? '',
+      client: rawProject.cliente?.nombre ?? rawProject.cliente_nombre ?? rawProject.nombre_cliente ?? rawProject.client ?? '',
       manager: rawProject.project_manager?.nombre ?? rawProject.manager ?? user?.name ?? '',
       architecture: rawProject.arquitectura ?? rawProject.architecture ?? '',
-      startDate: rawProject.fecha_inicio ?? rawProject.startDate ?? '',
-      estimatedEndDate: rawProject.fecha_fin_estimada ?? rawProject.estimatedEndDate ?? '',
-      closedAt: rawProject.fecha_cierre_real ?? rawProject.closedAt ?? '',
-      stack: Array.isArray(rawProject.stack) ? rawProject.stack : [],
+      startDate: rawProject.fecha_inicio_programada ?? rawProject.fecha_inicio ?? rawProject.startDate ?? '',
+      estimatedEndDate: rawProject.fecha_fin_programada ?? rawProject.fecha_fin_estimada ?? rawProject.estimatedEndDate ?? '',
+      closedAt: rawProject.fecha_cierre_real ?? rawProject.fecha_fin_real ?? rawProject.closedAt ?? '',
+      stack: Array.isArray(rawProject.tecnologias) ? rawProject.tecnologias : Array.isArray(rawProject.stack) ? rawProject.stack : [],
       environments: Array.isArray(rawProject.environments) ? rawProject.environments : [],
-      repository: rawProject.repositorio_url ?? rawProject.repository ?? '',
+      repository: rawProject.url_repositorio ?? rawProject.repositorio_url ?? rawProject.repository ?? '',
       technicalDocuments: Array.isArray(rawProject.technicalDocuments) ? rawProject.technicalDocuments : [],
       estimatedHours: Number(rawProject.horas_estimadas ?? rawProject.estimatedHours ?? 0) || 0,
       budget: Number(vigente?.precio_total_propuesta ?? rawProject.presupuesto_aprobado ?? rawProject.budget ?? 0) || 0,
@@ -281,12 +281,12 @@ const TechnicalSheetReports = () => {
       hoursEstimated: project.estimatedHours,
       progress,
     }
-  }, [activeProjectId, user?.name])
+  }, [activeProjectId, token, user?.name])
 
   useEffect(() => {
     let isMounted = true
     const loadReportData = async () => {
-      if (!activeProjectId) {
+      if (!activeProjectId || !token) {
         setReportData(null)
         setIsLoading(false)
         return
@@ -308,7 +308,7 @@ const TechnicalSheetReports = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId, fetchReportData])
+  }, [activeProjectId, token, fetchReportData])
 
   const project = reportData?.project ?? activeProject
   const projectName = project?.name ?? project?.nombre ?? 'Proyecto activo'
@@ -410,23 +410,26 @@ const TechnicalSheetReports = () => {
 
     setIsClosing(true)
     setError('')
-    setClosureSummary(finalSummary)
+    const summaryToSave = finalSummary ?? closureSummary
+    setClosureSummary(summaryToSave)
+    const closedDate = new Date().toISOString().slice(0, 10)
     try {
       await httpClient.put(
         `/pm/proyectos/${encodeURIComponent(activeProjectId)}`,
         {
           estado: 'cerrado',
-          fecha_cierre_real: new Date().toISOString().slice(0, 10),
-          resumen_cierre: finalSummary,
+          fecha_fin_real: closedDate,
+          fecha_cierre_real: closedDate,
+          resumen_cierre: summaryToSave,
         },
       )
       setReportData((current) => current
-        ? { ...current, project: { ...current.project, status: 'cerrado', closedAt: new Date().toISOString().slice(0, 10), closureSummary: finalSummary } }
+        ? { ...current, project: { ...current.project, status: 'cerrado', closedAt: closedDate, closureSummary: summaryToSave } }
         : current)
 
       let refreshError = ''
       try {
-        await refreshProjects()
+        await refreshProjects?.()
       } catch (requestError) {
         refreshError = requestError.message || 'No se pudo actualizar el estado del encabezado.'
       }

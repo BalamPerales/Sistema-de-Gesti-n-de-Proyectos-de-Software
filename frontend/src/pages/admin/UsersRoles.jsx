@@ -12,6 +12,7 @@ import { formatDateTime } from '../../utils/formatters.jsx'
 const emptyUserForm = {
   name: '',
   email: '',
+  password: '',
   role: roles.collaborator,
   status: 'active',
 }
@@ -19,6 +20,59 @@ const emptyUserForm = {
 const statusLabels = {
   active: 'Activo',
   inactive: 'Inactivo',
+}
+
+const defaultRoleToBackendId = {
+  [roles.admin]: 1,
+  [roles.pm]: 2,
+  [roles.collaborator]: 3,
+  [roles.client]: 4,
+}
+
+const backendRoleToFrontend = (rawUser) => {
+  const clave = String(rawUser.rol?.clave ?? rawUser.role ?? '').toLowerCase()
+  const rolId = Number(rawUser.rol_id ?? rawUser.rol?.id ?? 0)
+  if (clave.includes('admin') || rolId === 1) return roles.admin
+  if (clave.includes('pm') || clave.includes('manager') || rolId === 2) return roles.pm
+  if (clave.includes('colab') || clave.includes('collab') || rolId === 3) return roles.collaborator
+  if (clave.includes('client') || rolId === 4) return roles.client
+  return roles.collaborator
+}
+
+const normalizeUser = (rawUser) => {
+  const rawStatus = String(rawUser.estado ?? rawUser.status ?? 'activo').toLowerCase()
+  const status = rawStatus === 'inactivo' || rawStatus === 'inactive' || rawStatus === 'suspendido'
+    ? 'inactive'
+    : 'active'
+
+  return {
+    ...rawUser,
+    id: rawUser.id,
+    name: rawUser.nombre ?? rawUser.name ?? 'Usuario',
+    email: rawUser.email ?? '',
+    role: backendRoleToFrontend(rawUser),
+    status,
+    lastActiveAt: rawUser.ultimo_acceso_en ?? rawUser.lastActiveAt ?? rawUser.updated_at ?? null,
+  }
+}
+
+const extractUsersList = (apiPayload) => {
+  const unwrapped = unwrapApiResponse(apiPayload)
+  if (Array.isArray(unwrapped?.usuarios?.data)) return unwrapped.usuarios.data
+  if (Array.isArray(unwrapped?.usuarios)) return unwrapped.usuarios
+  return toApiCollection(unwrapped)
+}
+
+const buildRoleIdLookup = (backendRoles = []) => {
+  const lookup = { ...defaultRoleToBackendId }
+  backendRoles.forEach((r) => {
+    const clave = String(r.clave ?? '').toLowerCase()
+    if (clave.includes('admin')) lookup[roles.admin] = Number(r.id)
+    if (clave.includes('pm') || clave.includes('manager')) lookup[roles.pm] = Number(r.id)
+    if (clave.includes('colab') || clave.includes('collab')) lookup[roles.collaborator] = Number(r.id)
+    if (clave.includes('client')) lookup[roles.client] = Number(r.id)
+  })
+  return lookup
 }
 
 const UsersRoles = () => {
@@ -29,6 +83,7 @@ const UsersRoles = () => {
     role: { required: true },
   })
   const [users, setUsers] = useState([])
+  const [roleIdLookup, setRoleIdLookup] = useState(defaultRoleToBackendId)
   const [search, setSearch] = useState('')
   const [roleFilter, setRoleFilter] = useState('all')
   const [statusFilter, setStatusFilter] = useState('all')
@@ -48,8 +103,16 @@ const UsersRoles = () => {
     let isMounted = true
     const loadUsers = async () => {
       try {
-        const result = await httpClient.get('/admin/users')
-        if (isMounted) setUsers(toApiCollection(result))
+        const result = await httpClient.get('/admin/usuarios?per_page=100')
+        const unwrapped = unwrapApiResponse(result)
+        const rawList = extractUsersList(unwrapped)
+        const backendRoles = Array.isArray(unwrapped?.roles) ? unwrapped.roles : []
+        if (isMounted) {
+          setUsers(rawList.map(normalizeUser))
+          if (backendRoles.length > 0) {
+            setRoleIdLookup(buildRoleIdLookup(backendRoles))
+          }
+        }
       } catch (requestError) {
         if (isMounted) setError(requestError.message || 'No se pudieron cargar los usuarios.')
       } finally {
@@ -87,6 +150,7 @@ const UsersRoles = () => {
     reset({
       name: account.name,
       email: account.email,
+      password: '',
       role: account.role,
       status: account.status,
     })
@@ -97,31 +161,60 @@ const UsersRoles = () => {
     event.preventDefault()
     if (!validate()) return
 
+    if (!editingUser && (!values.password || values.password.trim().length < 8)) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Contraseña requerida',
+        text: 'Ingresa una contraseña de al menos 8 caracteres para el nuevo usuario.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
+
+    if (editingUser && values.password?.trim() && values.password.trim().length < 8) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Contraseña muy corta',
+        text: 'La nueva contraseña debe tener al menos 8 caracteres.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
+
     setIsSaving(true)
     setError('')
+    const backendEstado = values.status === 'inactive' ? 'inactivo' : 'activo'
     const payload = {
-      ...values,
-      name: values.name.trim(),
+      nombre: values.name.trim(),
       email: values.email.trim().toLowerCase(),
-      auditActor,
+      rol_id: roleIdLookup[values.role] ?? defaultRoleToBackendId[values.role] ?? 3,
+      estado: backendEstado,
+      ...(values.password?.trim() ? { password: values.password.trim() } : {}),
+      motivo: editingUser
+        ? `Actualización de cuenta realizada por ${auditActor.name}`
+        : `Alta de cuenta realizada por ${auditActor.name}`,
     }
 
     try {
       if (editingUser) {
-        const savedUser = unwrapApiResponse(await httpClient.put(`/admin/users/${editingUser.id}`, payload))
+        const res = unwrapApiResponse(await httpClient.put(`/admin/usuarios/${editingUser.id}`, payload))
+        const rawSaved = res?.usuario ?? res?.data ?? res
+        const normalizedSaved = normalizeUser({ ...editingUser, ...payload, ...rawSaved })
         setUsers((currentUsers) => currentUsers.map((account) => (
-          account.id === savedUser.id ? savedUser : account
+          account.id === normalizedSaved.id ? normalizedSaved : account
         )))
       } else {
-        const savedUser = unwrapApiResponse(await httpClient.post('/admin/users', payload))
-        setUsers((currentUsers) => [savedUser, ...currentUsers])
+        const res = unwrapApiResponse(await httpClient.post('/admin/usuarios', payload))
+        const rawSaved = res?.usuario ?? res?.data ?? res
+        const normalizedSaved = normalizeUser({ ...payload, ...rawSaved })
+        setUsers((currentUsers) => [normalizedSaved, ...currentUsers])
       }
 
       setIsModalOpen(false)
       await Swal.fire({
         icon: 'success',
         title: editingUser ? 'Usuario actualizado' : 'Usuario creado',
-        text: 'El cambio quedó registrado en la bitácora.',
+        text: 'El cambio quedó guardado en la base de datos.',
         timer: 1700,
         showConfirmButton: false,
       })
@@ -140,6 +233,7 @@ const UsersRoles = () => {
 
   const handleToggleStatus = async (account) => {
     const nextStatus = account.status === 'active' ? 'inactive' : 'active'
+    const nextEstadoBackend = nextStatus === 'active' ? 'activo' : 'inactivo'
     const result = await Swal.fire({
       icon: 'warning',
       title: nextStatus === 'active' ? '¿Activar usuario?' : '¿Desactivar usuario?',
@@ -153,12 +247,14 @@ const UsersRoles = () => {
 
     setSavingUserId(account.id)
     try {
-      const updatedUser = unwrapApiResponse(await httpClient.patch(`/admin/users/${account.id}`, {
-        status: nextStatus,
-        auditActor,
+      const res = unwrapApiResponse(await httpClient.patch(`/admin/usuarios/${account.id}/estado`, {
+        estado: nextEstadoBackend,
+        motivo: `Cambio de estado a ${nextEstadoBackend} por ${auditActor.name}`,
       }))
+      const rawUpdated = res?.usuario ?? res?.data ?? res
+      const normalizedUpdated = normalizeUser({ ...account, estado: nextEstadoBackend, ...rawUpdated })
       setUsers((currentUsers) => currentUsers.map((item) => (
-        item.id === updatedUser.id ? updatedUser : item
+        item.id === normalizedUpdated.id ? normalizedUpdated : item
       )))
       await Swal.fire({
         icon: 'success',
@@ -338,6 +434,16 @@ const UsersRoles = () => {
                   value={values.email}
                 />
                 {errors.email && <small className="admin-field-error">{errors.email}</small>}
+              </label>
+              <label className="admin-form-field">
+                <span>{editingUser ? 'Nueva contraseña (opcional)' : 'Contraseña'}</span>
+                <input
+                  name="password"
+                  onChange={handleChange}
+                  placeholder={editingUser ? 'Dejar vacío para conservar actual' : 'Mínimo 8 caracteres'}
+                  type="password"
+                  value={values.password}
+                />
               </label>
               <div className="admin-form-grid">
                 <label className="admin-form-field">

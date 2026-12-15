@@ -2,9 +2,10 @@ import { useEffect, useState } from 'react'
 import { useOutletContext } from 'react-router-dom'
 import { httpClient } from '../../api/httpClient.jsx'
 import { ProjectKpiCard } from '../../components/pm/ProjectKpiCard.jsx'
+import { useAuth } from '../../hooks/useAuth.jsx'
+import { useCurrency } from '../../hooks/useCurrency.jsx'
 import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatNumber } from '../../utils/formatters.jsx'
-import { useCurrency } from '../../hooks/useCurrency.jsx'
 import '../../styles/pm.css'
 
 const emptySummary = {
@@ -18,15 +19,24 @@ const emptySummary = {
   teamCount: 0,
 }
 
+const pickActiveBudget = (proyecto, presupuestos = []) => (
+  proyecto?.presupuesto_vigente
+  ?? presupuestos.find((p) => Boolean(p.es_vigente))
+  ?? presupuestos.find((p) => ['autorizado', 'aprobado'].includes(String(p.estado ?? '').toLowerCase()))
+  ?? presupuestos[0]
+  ?? {}
+)
+
 const PmDashboard = () => {
   const { activeProjectId, activeProject } = useOutletContext()
+  const { token } = useAuth()
   const { formatCurrency } = useCurrency()
   const [summary, setSummary] = useState(emptySummary)
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!activeProjectId) return undefined
+    if (!activeProjectId || !token) return undefined
 
     let isMounted = true
     const loadSummary = async () => {
@@ -40,12 +50,24 @@ const PmDashboard = () => {
         const entregables = Array.isArray(proyecto.entregables) ? proyecto.entregables : []
         const miembros = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
         const presupuestos = Array.isArray(proyecto.presupuestos) ? proyecto.presupuestos : []
-        const presupuestoVigente = presupuestos.find((p) => p.estado === 'aprobado') ?? presupuestos[0] ?? {}
+        const presupuestoVigente = pickActiveBudget(proyecto, presupuestos)
 
-        const hoursEstimated = entregables.reduce(
+        const partidasMo = Array.isArray(presupuestoVigente?.partidas_mano_obra)
+          ? presupuestoVigente.partidas_mano_obra
+          : Array.isArray(presupuestoVigente?.partidasManoObra)
+            ? presupuestoVigente.partidasManoObra
+            : []
+
+        const hoursFromDeliverables = entregables.reduce(
           (acc, item) => acc + (Number(item.horas_estimadas ?? item.horasEstimadas) || 0),
           0,
         )
+        const hoursFromBudget = partidasMo.reduce(
+          (acc, part) => acc + (Number(part.horas_estimadas) || 0),
+          0,
+        )
+        const hoursEstimated = hoursFromDeliverables > 0 ? hoursFromDeliverables : hoursFromBudget
+
         const hoursConsumed = entregables.reduce(
           (acc, item) => acc + (Number(item.horas_aprobadas ?? item.horas_consumidas) || 0),
           0,
@@ -58,12 +80,20 @@ const PmDashboard = () => {
           (item) => !['aprobado', 'completado', 'validado'].includes(String(item.estado ?? '').toLowerCase()),
         ).length
 
+        const budgetAmount = Number(
+          presupuestoVigente?.precio_total_propuesta
+          ?? presupuestoVigente?.costo_total_estimado
+          ?? presupuestoVigente?.monto_total
+          ?? presupuestoVigente?.presupuesto_total
+          ?? 0,
+        ) || 0
+
         const mappedSummary = {
           progress: Number(payload?.avance_general ?? proyecto.avance_general_validado ?? 0) || 0,
           hoursConsumed,
           hoursEstimated,
           budgetExercised: Number(payload?.total_gastado ?? proyecto.total_gastado ?? 0) || 0,
-          budget: Number(presupuestoVigente.monto_total ?? presupuestoVigente.presupuesto_total ?? 0) || 0,
+          budget: budgetAmount,
           deliverablesPending,
           hoursPending,
           teamCount: miembros.length,
@@ -81,7 +111,7 @@ const PmDashboard = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId])
+  }, [activeProjectId, token])
 
   const progress = Math.min(100, Math.max(0, Number(summary.progress) || 0))
   const hoursPercent = summary.hoursEstimated

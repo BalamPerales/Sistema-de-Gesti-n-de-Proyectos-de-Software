@@ -7,6 +7,7 @@ import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
 import { CrearEditarElementoModal } from '../../components/modals/CrearEditarElementoModal.jsx'
 import { ValidarCorreccionesModal } from '../../components/modals/ValidarCorreccionesModal.jsx'
+import { useAuth } from '../../hooks/useAuth.jsx'
 import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDate } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
@@ -24,6 +25,7 @@ const statusLabels = {
   returned: 'Devuelto',
   devuelto: 'Devuelto',
   observado: 'Devuelto',
+  requiere_correcciones: 'Requiere correcciones',
 }
 
 const normalizeMember = (member) => ({
@@ -37,6 +39,7 @@ const normalizeDeliverable = (item) => {
   const rawProgress = Number(
     item.progress
     ?? item.porcentaje_avance
+    ?? item.avance_validado
     ?? item.avance
     ?? 0,
   )
@@ -68,6 +71,7 @@ const normalizeDeliverable = (item) => {
     responsibleName,
     dueDate:
       item.dueDate
+      ?? item.fecha_fin_programada
       ?? item.fecha_entrega
       ?? item.fecha_limite
       ?? item.fecha_vencimiento
@@ -80,6 +84,7 @@ const normalizeDeliverable = (item) => {
 
 const Deliverables = () => {
   const { activeProjectId, activeProject } = useOutletContext()
+  const { token } = useAuth()
   const isProjectClosed = ['cerrado', 'cancelado'].includes(
     String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
   )
@@ -98,7 +103,7 @@ const Deliverables = () => {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!activeProjectId) return undefined
+    if (!activeProjectId || !token) return undefined
 
     let isMounted = true
     const loadData = async () => {
@@ -127,7 +132,7 @@ const Deliverables = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId])
+  }, [activeProjectId, token])
 
   const getResponsibleName = (item) => {
     if (item.responsibleName) return item.responsibleName
@@ -192,6 +197,7 @@ const Deliverables = () => {
         criterios_aceptacion: formValues.acceptanceCriteria,
         responsable_id: formValues.responsibleId || null,
         fecha_entrega: formValues.dueDate || null,
+        fecha_fin_programada: formValues.dueDate || null,
         horas_estimadas: estimatedHours,
         estimatedHours,
         porcentaje_avance: nextProgress,

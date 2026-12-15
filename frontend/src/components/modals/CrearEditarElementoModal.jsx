@@ -14,6 +14,8 @@ const deliverableValues = {
 }
 
 const memberValues = {
+  usuario_id: '',
+  perfil_profesional_id: '',
   name: '',
   profile: '',
   commercialRateMxn: '',
@@ -21,7 +23,38 @@ const memberValues = {
   estimatedHours: '0',
 }
 
+const resolveProfileRates = (profileItem) => {
+  if (!profileItem) return { commercialRate: '', internalRate: '' }
+  const tarifas = Array.isArray(profileItem.tarifas_referencia)
+    ? profileItem.tarifas_referencia
+    : Array.isArray(profileItem.tarifasReferencia) ? profileItem.tarifasReferencia : []
+  const activeRate = tarifas.find((t) => t.activa || t.vigente) ?? tarifas[0] ?? {}
+
+  const commercial = Number(
+    activeRate.tarifa_comercial_hora
+    ?? activeRate.tarifa_hora
+    ?? profileItem.tarifa_comercial_hora
+    ?? profileItem.tarifa_hora
+    ?? 0,
+  ) || ''
+
+  const internal = Number(
+    activeRate.costo_interno_hora
+    ?? activeRate.costo_hora
+    ?? profileItem.costo_interno_hora
+    ?? profileItem.costo_hora
+    ?? 0,
+  ) || ''
+
+  return {
+    commercialRate: commercial ? String(commercial) : '',
+    internalRate: internal ? String(internal) : '',
+  }
+}
+
 const CrearEditarElementoModal = ({
+  catalogProfiles = [],
+  catalogUsers = [],
   initialValue,
   isSaving = false,
   members = [],
@@ -33,9 +66,14 @@ const CrearEditarElementoModal = ({
   const isMember = mode === 'member'
   const defaults = isMember ? memberValues : deliverableValues
   const rules = isMember
-    ? { name: { required: true, minLength: 2 }, profile: { required: true, minLength: 2 }, commercialRateMxn: { required: true }, internalRateMxn: { required: true } }
+    ? {
+      ...(catalogUsers.length ? { usuario_id: { required: true } } : { name: { required: true, minLength: 2 } }),
+      ...(catalogProfiles.length ? { perfil_profesional_id: { required: true } } : { profile: { required: true, minLength: 2 } }),
+      commercialRateMxn: { required: true },
+      internalRateMxn: { required: true },
+    }
     : { title: { required: true, minLength: 3 }, dueDate: { required: true }, acceptanceCriteria: { required: true, minLength: 5 } }
-  const { values, errors, handleChange, reset, validate } = useForm(defaults, rules)
+  const { values, errors, handleChange, setFieldValue, reset, validate } = useForm(defaults, rules)
 
   useEffect(() => {
     if (!open) return
@@ -43,12 +81,35 @@ const CrearEditarElementoModal = ({
     reset({
       ...defaults,
       ...formValue,
+      usuario_id: String(formValue.usuario_id ?? ''),
+      perfil_profesional_id: String(formValue.perfil_profesional_id ?? ''),
       commercialRateMxn: String(formValue.commercialRateMxn ?? ''),
       internalRateMxn: String(formValue.internalRateMxn ?? ''),
       estimatedHours: String(formValue.estimatedHours ?? 0),
       progress: String(formValue.progress ?? 0),
     })
   }, [defaults, initialValue, open, reset])
+
+  const handleUserSelect = (event) => {
+    const selectedId = event.target.value
+    setFieldValue('usuario_id', selectedId)
+    const foundUser = catalogUsers.find((u) => String(u.id) === String(selectedId))
+    if (foundUser) {
+      setFieldValue('name', foundUser.nombre ?? foundUser.name ?? '')
+    }
+  }
+
+  const handleProfileSelect = (event) => {
+    const selectedProfileId = event.target.value
+    setFieldValue('perfil_profesional_id', selectedProfileId)
+    const foundProfile = catalogProfiles.find((p) => String(p.id) === String(selectedProfileId))
+    if (foundProfile) {
+      setFieldValue('profile', foundProfile.nombre ?? foundProfile.codigo ?? '')
+      const { commercialRate, internalRate } = resolveProfileRates(foundProfile)
+      if (commercialRate) setFieldValue('commercialRateMxn', commercialRate)
+      if (internalRate) setFieldValue('internalRateMxn', internalRate)
+    }
+  }
 
   const handleSubmit = async (event) => {
     event.preventDefault()
@@ -61,7 +122,7 @@ const CrearEditarElementoModal = ({
     const validNumericValues = Number.isFinite(estimatedHours) && estimatedHours >= 0
       && (isMember
         ? Number.isFinite(commercialRateMxn) && commercialRateMxn > 0
-          && Number.isFinite(internalRateMxn) && internalRateMxn > 0
+          && Number.isFinite(internalRateMxn) && internalRateMxn >= 0
         : Number.isFinite(progress) && progress >= 0 && progress <= 100)
 
     if (!validNumericValues) {
@@ -69,7 +130,7 @@ const CrearEditarElementoModal = ({
         icon: 'warning',
         title: 'Revisa los valores',
         text: isMember
-          ? 'Las tarifas deben ser mayores a cero y las horas estimadas no pueden ser negativas.'
+          ? 'La tarifa comercial debe ser mayor a cero, el costo interno no negativo y las horas no negativas.'
           : 'Las horas deben ser no negativas y el avance debe estar entre 0% y 100%.',
         confirmButtonText: 'Entendido',
       })
@@ -89,7 +150,12 @@ const CrearEditarElementoModal = ({
     await onSubmit({
       ...values,
       ...(isMember
-        ? { commercialRateMxn, internalRateMxn }
+        ? {
+          usuario_id: values.usuario_id ? Number(values.usuario_id) : undefined,
+          perfil_profesional_id: values.perfil_profesional_id ? Number(values.perfil_profesional_id) : undefined,
+          commercialRateMxn,
+          internalRateMxn,
+        }
         : { progress, status: values.status === 'approved' ? 'approved' : values.status }),
       estimatedHours,
     })
@@ -110,16 +176,58 @@ const CrearEditarElementoModal = ({
       <form className="pm-form" noValidate onSubmit={handleSubmit}>
         {isMember ? (
           <>
-            <label className="pm-form-field">
-              <span>Nombre del integrante</span>
-              <input aria-invalid={Boolean(errors.name)} name="name" onChange={handleChange} value={values.name} />
-              {errors.name && <small className="pm-field-error">{errors.name}</small>}
-            </label>
-            <label className="pm-form-field">
-              <span>Perfil técnico</span>
-              <input aria-invalid={Boolean(errors.profile)} name="profile" onChange={handleChange} placeholder="Ej. Desarrollador Backend" value={values.profile} />
-              {errors.profile && <small className="pm-field-error">{errors.profile}</small>}
-            </label>
+            {catalogUsers.length > 0 ? (
+              <label className="pm-form-field">
+                <span>Colaborador</span>
+                <select
+                  aria-invalid={Boolean(errors.usuario_id)}
+                  name="usuario_id"
+                  onChange={handleUserSelect}
+                  value={values.usuario_id}
+                >
+                  <option value="">Selecciona un colaborador…</option>
+                  {catalogUsers.map((user) => (
+                    <option key={user.id} value={user.id}>
+                      {user.nombre ?? user.name} ({user.email})
+                    </option>
+                  ))}
+                </select>
+                {errors.usuario_id && <small className="pm-field-error">{errors.usuario_id}</small>}
+              </label>
+            ) : (
+              <label className="pm-form-field">
+                <span>Nombre del integrante</span>
+                <input aria-invalid={Boolean(errors.name)} name="name" onChange={handleChange} value={values.name} />
+                {errors.name && <small className="pm-field-error">{errors.name}</small>}
+              </label>
+            )}
+
+            {catalogProfiles.length > 0 ? (
+              <label className="pm-form-field">
+                <span>Perfil técnico</span>
+                <select
+                  aria-invalid={Boolean(errors.perfil_profesional_id)}
+                  name="perfil_profesional_id"
+                  onChange={handleProfileSelect}
+                  value={values.perfil_profesional_id}
+                >
+                  <option value="">Selecciona un perfil…</option>
+                  {catalogProfiles.map((profile) => (
+                    <option key={profile.id} value={profile.id}>
+                      {profile.nombre} ({profile.codigo})
+                    </option>
+                  ))}
+                </select>
+                {errors.perfil_profesional_id && <small className="pm-field-error">{errors.perfil_profesional_id}</small>}
+              </label>
+            ) : (
+              <label className="pm-form-field">
+                <span>Perfil técnico</span>
+                <input aria-invalid={Boolean(errors.profile)} name="profile" onChange={handleChange} placeholder="Ej. Desarrollador Backend" value={values.profile} />
+                {errors.profile && <small className="pm-field-error">{errors.profile}</small>}
+              </label>
+            )}
+
             <div className="pm-form-grid">
               <label className="pm-form-field">
                 <span>Tarifa comercial (MXN/h)</span>
@@ -128,7 +236,7 @@ const CrearEditarElementoModal = ({
               </label>
               <label className="pm-form-field">
                 <span>Costo interno (MXN/h)</span>
-                <input aria-invalid={Boolean(errors.internalRateMxn)} min="0.01" name="internalRateMxn" onChange={handleChange} step="0.01" type="number" value={values.internalRateMxn} />
+                <input aria-invalid={Boolean(errors.internalRateMxn)} min="0" name="internalRateMxn" onChange={handleChange} step="0.01" type="number" value={values.internalRateMxn} />
                 {errors.internalRateMxn && <small className="pm-field-error">{errors.internalRateMxn}</small>}
               </label>
             </div>

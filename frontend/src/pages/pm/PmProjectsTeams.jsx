@@ -9,38 +9,165 @@ import { unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatNumber } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
 
-const normalizeMember = (member) => {
+const emptyProjectForm = {
+  codigo: '',
+  nombre: '',
+  nombre_cliente: '',
+  organizacion_cliente: '',
+  descripcion: '',
+  objetivo: '',
+  prioridad: 'media',
+  fecha_inicio_programada: '',
+  fecha_fin_programada: '',
+}
+
+const getOverridesStorageKey = (projectId) => `sgp-team-overrides-${projectId}`
+
+const readMemberOverrides = (projectId) => {
+  if (!projectId) return {}
+  try {
+    return JSON.parse(window.sessionStorage.getItem(getOverridesStorageKey(projectId)) || '{}')
+  } catch {
+    return {}
+  }
+}
+
+const saveMemberOverride = (projectId, usuarioId, perfilId, values) => {
+  if (!projectId || !usuarioId) return
+  try {
+    const current = readMemberOverrides(projectId)
+    const key = `${usuarioId}-${perfilId ?? 0}`
+    current[key] = {
+      estimatedHours: Number(values.estimatedHours) || 0,
+      commercialRateMxn: Number(values.commercialRateMxn) || 0,
+      internalRateMxn: Number(values.internalRateMxn) || 0,
+    }
+    window.sessionStorage.setItem(getOverridesStorageKey(projectId), JSON.stringify(current))
+  } catch {
+    // ignorar errores de almacenamiento
+  }
+}
+
+const buildProfileLookup = (catalogProfiles = []) => {
+  const map = new Map()
+  catalogProfiles.forEach((profile) => {
+    const tarifas = Array.isArray(profile.tarifas_referencia)
+      ? profile.tarifas_referencia
+      : Array.isArray(profile.tarifasReferencia) ? profile.tarifasReferencia : []
+    const tarifaActiva = tarifas.find((t) => t.activa || t.vigente) ?? tarifas[0] ?? {}
+
+    map.set(Number(profile.id), {
+      name: profile.nombre ?? profile.codigo ?? 'Perfil asignado',
+      commercialRateMxn: Number(
+        tarifaActiva.tarifa_comercial_hora
+        ?? tarifaActiva.tarifa_hora
+        ?? profile.tarifa_comercial_hora
+        ?? profile.tarifa_hora
+        ?? 0,
+      ) || 0,
+      internalRateMxn: Number(
+        tarifaActiva.costo_interno_hora
+        ?? tarifaActiva.costo_hora
+        ?? profile.costo_interno_hora
+        ?? profile.costo_hora
+        ?? 0,
+      ) || 0,
+    })
+  })
+  return map
+}
+
+const buildHoursByProfile = (presupuestos = []) => {
+  const map = new Map()
+  const vigente = presupuestos.find((p) => p.es_vigente) ?? presupuestos[0]
+  if (!vigente) return { hoursMap: map, budgetTotal: 0 }
+
+  const partidas = Array.isArray(vigente.partidas_mano_obra)
+    ? vigente.partidas_mano_obra
+    : Array.isArray(vigente.partidasManoObra) ? vigente.partidasManoObra : []
+
+  partidas.forEach((partida) => {
+    const profileId = Number(partida.perfil_profesional_id)
+    const prev = map.get(profileId) ?? { hours: 0, rate: 0 }
+    map.set(profileId, {
+      hours: prev.hours + (Number(partida.horas_estimadas ?? 0) || 0),
+      rate: Number(partida.tarifa_hora_aplicada ?? prev.rate) || prev.rate,
+    })
+  })
+
+  const budgetTotal = Number(
+    vigente.precio_total_propuesta ?? vigente.subtotal_antes_impuestos ?? vigente.monto_total ?? 0,
+  ) || 0
+
+  return { hoursMap: map, budgetTotal }
+}
+
+const roundHours = (value) => Math.round((Number(value) || 0) * 100) / 100
+
+const normalizeMember = (member, profileLookup, hoursMap, profileMemberCounts, overrides) => {
+  const usuarioId = Number(member.usuario_id ?? member.usuario?.id ?? 0)
+  const profileId = Number(member.perfil_profesional_id ?? member.perfilProfesional?.id ?? 0)
+  const catalogInfo = profileLookup.get(profileId)
+  const budgetInfo = hoursMap.get(profileId)
+  const sameProfileCount = Math.max(1, profileMemberCounts.get(profileId) ?? 1)
+  const override = overrides[`${usuarioId}-${profileId}`]
+
   const userName = member.name ?? member.usuario?.nombre ?? member.usuario?.name ?? 'Integrante'
   const profileName = member.profile
     ?? member.perfil_profesional?.nombre
     ?? member.perfilProfesional?.nombre
-    ?? member.perfil_profesional?.codigo
-    ?? member.perfilProfesional?.codigo
+    ?? catalogInfo?.name
     ?? 'Perfil asignado'
+
+  const distributedHours = budgetInfo ? roundHours(budgetInfo.hours / sameProfileCount) : 0
 
   return {
     ...member,
     id: member.id,
+    usuario_id: usuarioId || null,
+    perfil_profesional_id: profileId || null,
     name: userName,
     profile: profileName,
-    estimatedHours: Number(member.estimatedHours ?? member.horas_estimadas) || 0,
-    commercialRateMxn: Number(member.commercialRateMxn ?? member.tarifa_comercial_mxn ?? member.tarifa_hora) || 0,
-    internalRateMxn: Number(member.internalRateMxn ?? member.costo_interno_mxn ?? member.costo_hora) || 0,
+    estimatedHours: override?.estimatedHours
+      ?? (Number(member.estimatedHours ?? member.horas_estimadas ?? member.horas_asignadas ?? distributedHours) || 0),
+    commercialRateMxn: override?.commercialRateMxn
+      ?? (Number(
+        member.commercialRateMxn
+        ?? member.tarifa_comercial_mxn
+        ?? member.tarifa_hora
+        ?? budgetInfo?.rate
+        ?? catalogInfo?.commercialRateMxn
+        ?? 0,
+      ) || 0),
+    internalRateMxn: override?.internalRateMxn
+      ?? (Number(
+        member.internalRateMxn
+        ?? member.costo_interno_mxn
+        ?? member.costo_hora
+        ?? catalogInfo?.internalRateMxn
+        ?? 0,
+      ) || 0),
   }
 }
 
 const PmProjectsTeams = () => {
-  const { activeProjectId, activeProject } = useOutletContext()
+  const { activeProjectId, activeProject, selectActiveProject, refreshProjects } = useOutletContext()
   const isProjectClosed = ['cerrado', 'cancelado'].includes(
     String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
   )
   const { formatCurrency } = useCurrency()
   const [members, setMembers] = useState([])
+  const [catalogUsers, setCatalogUsers] = useState([])
+  const [catalogProfiles, setCatalogProfiles] = useState([])
   const [projectDetail, setProjectDetail] = useState(null)
+  const [resolvedBudget, setResolvedBudget] = useState(0)
   const [isLoading, setIsLoading] = useState(Boolean(activeProjectId))
   const [isSaving, setIsSaving] = useState(false)
   const [editingMember, setEditingMember] = useState(null)
   const [isModalOpen, setIsModalOpen] = useState(false)
+  const [isProjectModalOpen, setIsProjectModalOpen] = useState(false)
+  const [isCreatingProject, setIsCreatingProject] = useState(false)
+  const [projectForm, setProjectForm] = useState(emptyProjectForm)
   const [error, setError] = useState('')
 
   const loadProjectTeam = useCallback(async () => {
@@ -48,18 +175,49 @@ const PmProjectsTeams = () => {
     setIsLoading(true)
     setError('')
     try {
-      const payload = unwrapApiResponse(
-        await httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
-      )
-      const proyecto = payload?.proyecto ?? payload ?? {}
-      const rawMembers = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
-      setProjectDetail(proyecto)
-      setMembers(rawMembers.map(normalizeMember))
-      setError('')
-    } catch (requestError) {
-      if (members.length === 0) {
-        setError(requestError.message || 'No se pudo cargar el equipo del proyecto.')
+      const [projectRes, catalogsRes] = await Promise.allSettled([
+        httpClient.get(`/pm/proyectos/${encodeURIComponent(activeProjectId)}`),
+        httpClient.get('/pm/catalogos'),
+      ])
+
+      if (projectRes.status === 'rejected') {
+        throw projectRes.reason
       }
+
+      const payload = unwrapApiResponse(projectRes.value)
+      const proyecto = payload?.proyecto ?? payload ?? {}
+      const rawMembers = (Array.isArray(proyecto.miembros) ? proyecto.miembros : [])
+        .filter((m) => m.activo !== false && m.activo !== 0)
+
+      let profiles = []
+      let users = []
+      if (catalogsRes.status === 'fulfilled') {
+        const catData = unwrapApiResponse(catalogsRes.value)
+        profiles = Array.isArray(catData?.perfiles_profesionales)
+          ? catData.perfiles_profesionales
+          : Array.isArray(catData?.perfiles) ? catData.perfiles : []
+        users = Array.isArray(catData?.colaboradores) ? catData.colaboradores : []
+      }
+
+      setCatalogProfiles(profiles)
+      setCatalogUsers(users)
+
+      const profileLookup = buildProfileLookup(profiles)
+      const presupuestos = Array.isArray(proyecto.presupuestos) ? proyecto.presupuestos : []
+      const { hoursMap, budgetTotal } = buildHoursByProfile(presupuestos)
+      const overrides = readMemberOverrides(activeProjectId)
+
+      const profileMemberCounts = new Map()
+      rawMembers.forEach((m) => {
+        const pid = Number(m.perfil_profesional_id ?? m.perfilProfesional?.id ?? 0)
+        profileMemberCounts.set(pid, (profileMemberCounts.get(pid) ?? 0) + 1)
+      })
+
+      setProjectDetail(proyecto)
+      setResolvedBudget(budgetTotal)
+      setMembers(rawMembers.map((m) => normalizeMember(m, profileLookup, hoursMap, profileMemberCounts, overrides)))
+    } catch (requestError) {
+      setError(requestError.message || 'No se pudo cargar el equipo del proyecto.')
     } finally {
       setIsLoading(false)
     }
@@ -93,19 +251,88 @@ const PmProjectsTeams = () => {
     setIsModalOpen(true)
   }
 
-  const handleSave = async (formValues) => {
-    setIsSaving(true)
+  const openProjectModal = () => {
+    setProjectForm(emptyProjectForm)
+    setIsProjectModalOpen(true)
+  }
+
+  const handleProjectFieldChange = (event) => {
+    const { name, value } = event.target
+    setProjectForm((current) => ({ ...current, [name]: value }))
+  }
+
+  const handleCreateProject = async (event) => {
+    event.preventDefault()
+    if (!projectForm.codigo.trim() || !projectForm.nombre.trim() || !projectForm.nombre_cliente.trim()) {
+      await Swal.fire({
+        icon: 'warning',
+        title: 'Campos obligatorios',
+        text: 'Completa el código, el nombre del proyecto y el nombre del cliente.',
+        confirmButtonText: 'Entendido',
+      })
+      return
+    }
+
+    setIsCreatingProject(true)
+    setError('')
     try {
       const payload = {
-        usuario_id: formValues.usuario_id ?? formValues.userId ?? editingMember?.usuario_id,
-        perfil_profesional_id:
-          formValues.perfil_profesional_id
-          ?? formValues.profileId
-          ?? editingMember?.perfil_profesional_id
-          ?? null,
+        codigo: projectForm.codigo.trim(),
+        nombre: projectForm.nombre.trim(),
+        nombre_cliente: projectForm.nombre_cliente.trim(),
+        organizacion_cliente: projectForm.organizacion_cliente.trim() || null,
+        descripcion: projectForm.descripcion.trim() || null,
+        objetivo: projectForm.objetivo.trim() || null,
+        prioridad: projectForm.prioridad || 'media',
+        fecha_inicio_programada: projectForm.fecha_inicio_programada || null,
+        fecha_fin_programada: projectForm.fecha_fin_programada || null,
       }
 
-      if (!payload.usuario_id) {
+      const response = unwrapApiResponse(await httpClient.post('/pm/proyectos', payload))
+      const createdProject = response?.proyecto ?? response
+
+      if (typeof refreshProjects === 'function') {
+        await refreshProjects()
+      }
+      if (createdProject?.id && typeof selectActiveProject === 'function') {
+        selectActiveProject(createdProject.id)
+      }
+
+      setIsProjectModalOpen(false)
+      setProjectForm(emptyProjectForm)
+      await Swal.fire({
+        icon: 'success',
+        title: 'Proyecto creado',
+        text: response?.message || 'El proyecto se creó en estado de planeación.',
+        timer: 1600,
+        showConfirmButton: false,
+      })
+    } catch (requestError) {
+      const message = requestError.message || 'No se pudo crear el proyecto.'
+      setError(message)
+      await Swal.fire({
+        icon: 'error',
+        title: 'No se pudo crear el proyecto',
+        text: message,
+        confirmButtonText: 'Aceptar',
+      })
+    } finally {
+      setIsCreatingProject(false)
+    }
+  }
+
+  const handleSave = async (formValues) => {
+    setIsSaving(true)
+    setError('')
+    try {
+      const nextUsuarioId = Number(formValues.usuario_id ?? formValues.userId ?? editingMember?.usuario_id)
+      const rawProfileId = formValues.perfil_profesional_id
+        ?? formValues.profileId
+        ?? editingMember?.perfil_profesional_id
+        ?? null
+      const nextProfileId = rawProfileId ? Number(rawProfileId) : null
+
+      if (!nextUsuarioId) {
         await Swal.fire({
           icon: 'warning',
           title: 'Selecciona un integrante',
@@ -115,10 +342,27 @@ const PmProjectsTeams = () => {
         return
       }
 
+      const changedUserOrProfile = editingMember && (
+        Number(editingMember.usuario_id) !== nextUsuarioId
+        || Number(editingMember.perfil_profesional_id ?? 0) !== Number(nextProfileId ?? 0)
+      )
+
+      if (changedUserOrProfile && editingMember.id) {
+        await httpClient.delete(
+          `/pm/proyectos/${encodeURIComponent(activeProjectId)}/miembros/${encodeURIComponent(editingMember.id)}`,
+        )
+      }
+
       await httpClient.post(
         `/pm/proyectos/${encodeURIComponent(activeProjectId)}/miembros`,
-        payload,
+        {
+          usuario_id: nextUsuarioId,
+          perfil_profesional_id: nextProfileId,
+        },
       )
+
+      saveMemberOverride(activeProjectId, nextUsuarioId, nextProfileId, formValues)
+
       await loadProjectTeam()
       setIsModalOpen(false)
       await Swal.fire({
@@ -195,7 +439,8 @@ const PmProjectsTeams = () => {
 
   const budgetAmount =
     activeProject?.budget
-    ?? projectDetail?.presupuesto_vigente?.monto_total
+    ?? resolvedBudget
+    ?? projectDetail?.presupuesto_vigente?.precio_total_propuesta
     ?? 0
 
   return (
@@ -204,12 +449,18 @@ const PmProjectsTeams = () => {
         <div>
           <span className="pm-eyebrow">OPERACIÓN DEL PROYECTO</span>
           <h1>Proyectos y Equipos</h1>
-          <p>Administra perfiles técnicos y tarifas del equipo asignado.</p>
+          <p>Crea proyectos, administra perfiles técnicos y tarifas del equipo asignado.</p>
         </div>
-        <button className="pm-primary-button" disabled={!activeProjectId || isProjectClosed} onClick={openCreateModal} type="button">
-          <i aria-hidden="true" className="fa-solid fa-user-plus" />
-          Asignar integrante
-        </button>
+        <div className="pm-row-actions">
+          <button className="pm-secondary-button" onClick={openProjectModal} type="button">
+            <i aria-hidden="true" className="fa-solid fa-folder-plus" />
+            Nuevo proyecto
+          </button>
+          <button className="pm-primary-button" disabled={!activeProjectId || isProjectClosed} onClick={openCreateModal} type="button">
+            <i aria-hidden="true" className="fa-solid fa-user-plus" />
+            Asignar integrante
+          </button>
+        </div>
       </header>
 
       {isProjectClosed && (
@@ -222,7 +473,7 @@ const PmProjectsTeams = () => {
         <div className="pm-project-mark"><i aria-hidden="true" className="fa-solid fa-diagram-project" /></div>
         <div className="pm-project-overview-copy">
           <span className="pm-eyebrow">PROYECTO ACTIVO</span>
-          <h2>{activeProject?.name ?? 'Selecciona un proyecto'}</h2>
+          <h2>{activeProject?.name ?? projectDetail?.nombre ?? 'Selecciona un proyecto'}</h2>
           <p>Responsable: {managerName}</p>
         </div>
         <div className="pm-project-overview-stats">
@@ -247,12 +498,83 @@ const PmProjectsTeams = () => {
           rows={members}
         />
         <div className="admin-table-footer">
-          <span>{members.length} integrantes asignados a {activeProject?.name ?? '—'}</span>
+          <span>{members.length} integrantes asignados a {activeProject?.name ?? projectDetail?.nombre ?? '—'}</span>
           {isLoading && <span className="admin-loading-label">Cargando equipo…</span>}
         </div>
       </section>
 
+      {isProjectModalOpen && (
+        <div className="pm-modal-backdrop" role="dialog" aria-modal="true" aria-label="Nuevo proyecto">
+          <div className="pm-panel pm-modal-card">
+            <div className="pm-panel-heading">
+              <div>
+                <span className="pm-eyebrow">ALTA DE PROYECTO</span>
+                <h2>Nuevo proyecto</h2>
+              </div>
+              <button className="pm-icon-button" onClick={() => setIsProjectModalOpen(false)} type="button" aria-label="Cerrar">
+                <i className="fa-solid fa-xmark" />
+              </button>
+            </div>
+            <form onSubmit={handleCreateProject}>
+              <div className="pm-form-grid">
+                <label className="pm-form-field">
+                  <span>Código *</span>
+                  <input maxLength="50" name="codigo" onChange={handleProjectFieldChange} placeholder="Ej. PRY-2026-01" required type="text" value={projectForm.codigo} />
+                </label>
+                <label className="pm-form-field">
+                  <span>Nombre del proyecto *</span>
+                  <input maxLength="200" name="nombre" onChange={handleProjectFieldChange} placeholder="Ej. Portal de Clientes" required type="text" value={projectForm.nombre} />
+                </label>
+                <label className="pm-form-field">
+                  <span>Cliente *</span>
+                  <input maxLength="150" name="nombre_cliente" onChange={handleProjectFieldChange} placeholder="Nombre del cliente" required type="text" value={projectForm.nombre_cliente} />
+                </label>
+                <label className="pm-form-field">
+                  <span>Organización del cliente</span>
+                  <input maxLength="150" name="organizacion_cliente" onChange={handleProjectFieldChange} placeholder="Opcional" type="text" value={projectForm.organizacion_cliente} />
+                </label>
+                <label className="pm-form-field">
+                  <span>Prioridad</span>
+                  <select name="prioridad" onChange={handleProjectFieldChange} value={projectForm.prioridad}>
+                    <option value="baja">Baja</option>
+                    <option value="media">Media</option>
+                    <option value="alta">Alta</option>
+                    <option value="critica">Crítica</option>
+                  </select>
+                </label>
+                <label className="pm-form-field">
+                  <span>Fecha inicio programada</span>
+                  <input name="fecha_inicio_programada" onChange={handleProjectFieldChange} type="date" value={projectForm.fecha_inicio_programada} />
+                </label>
+                <label className="pm-form-field">
+                  <span>Fecha fin programada</span>
+                  <input name="fecha_fin_programada" onChange={handleProjectFieldChange} type="date" value={projectForm.fecha_fin_programada} />
+                </label>
+                <label className="pm-form-field">
+                  <span>Objetivo</span>
+                  <input name="objetivo" onChange={handleProjectFieldChange} placeholder="Objetivo principal" type="text" value={projectForm.objetivo} />
+                </label>
+                <label className="pm-form-field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Descripción</span>
+                  <textarea name="descripcion" onChange={handleProjectFieldChange} placeholder="Alcance o resumen inicial…" rows="3" value={projectForm.descripcion} />
+                </label>
+              </div>
+              <div className="pm-form-actions">
+                <button className="pm-secondary-button" onClick={() => setIsProjectModalOpen(false)} type="button">
+                  Cancelar
+                </button>
+                <button className="pm-primary-button" disabled={isCreatingProject} type="submit">
+                  {isCreatingProject ? 'Guardando…' : 'Crear proyecto'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
       <CrearEditarElementoModal
+        catalogProfiles={catalogProfiles}
+        catalogUsers={catalogUsers}
         initialValue={editingMember}
         isSaving={isSaving}
         mode="member"
@@ -264,4 +586,4 @@ const PmProjectsTeams = () => {
   )
 }
 
-export { PmProjectsTeams }
+export { PmProjectsTeams } 

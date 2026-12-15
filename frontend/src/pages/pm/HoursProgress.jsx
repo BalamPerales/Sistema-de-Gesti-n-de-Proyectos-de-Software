@@ -5,6 +5,7 @@ import { httpClient } from '../../api/httpClient.jsx'
 import { DataTable } from '../../components/shared/DataTable.jsx'
 import { ExportToolbar } from '../../components/shared/ExportToolbar.jsx'
 import { SearchInput } from '../../components/shared/SearchInput.jsx'
+import { useAuth } from '../../hooks/useAuth.jsx'
 import { toApiCollection, unwrapApiResponse } from '../../utils/apiResponse.jsx'
 import { formatDate } from '../../utils/formatters.jsx'
 import '../../styles/pm.css'
@@ -24,6 +25,14 @@ const normalizeStatus = (rawStatus) => {
   if (['aprobado', 'approved'].includes(value)) return 'approved'
   if (['rechazado', 'devuelto', 'returned'].includes(value)) return 'returned'
   return 'pending'
+}
+
+const extractHoursList = (rawResult) => {
+  const unwrapped = unwrapApiResponse(rawResult)
+  if (Array.isArray(unwrapped?.registros_horas)) return unwrapped.registros_horas
+  if (Array.isArray(unwrapped?.registros)) return unwrapped.registros
+  if (Array.isArray(unwrapped?.horas)) return unwrapped.horas
+  return toApiCollection(rawResult)
 }
 
 const normalizeEntry = (entry) => ({
@@ -58,6 +67,7 @@ const normalizeEntry = (entry) => ({
 
 const HoursProgress = () => {
   const { activeProjectId, activeProject } = useOutletContext()
+  const { token } = useAuth()
   const isProjectClosed = ['cerrado', 'cancelado'].includes(
     String(activeProject?.status ?? activeProject?.estado ?? '').toLowerCase(),
   )
@@ -69,7 +79,7 @@ const HoursProgress = () => {
   const [error, setError] = useState('')
 
   useEffect(() => {
-    if (!activeProjectId) return undefined
+    if (!activeProjectId || !token) return undefined
     let isMounted = true
     const loadData = async () => {
       setIsLoading(true)
@@ -81,7 +91,7 @@ const HoursProgress = () => {
         ])
         if (!isMounted) return
 
-        const rawHours = toApiCollection(hoursResult)
+        const rawHours = extractHoursList(hoursResult)
         const projectPayload = unwrapApiResponse(projectResult)
         const proyecto = projectPayload?.proyecto ?? projectPayload ?? {}
         const rawMembers = Array.isArray(proyecto.miembros) ? proyecto.miembros : []
@@ -102,7 +112,7 @@ const HoursProgress = () => {
     return () => {
       isMounted = false
     }
-  }, [activeProjectId])
+  }, [activeProjectId, token])
 
   const resolveMemberName = (entry) => {
     if (entry.memberName) return entry.memberName

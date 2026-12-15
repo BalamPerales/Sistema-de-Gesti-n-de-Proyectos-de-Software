@@ -34,6 +34,12 @@ const complexityToMargin = {
   critical: 35,
 }
 
+const escapeHtml = (value) => String(value ?? '')
+  .replaceAll('&', '&amp;')
+  .replaceAll('<', '&lt;')
+  .replaceAll('>', '&gt;')
+  .replaceAll('"', '&quot;')
+
 const EconomySimulator = () => {
   const { activeProjectId, activeProject } = useOutletContext()
   const isProjectClosed = ['cerrado', 'cancelado'].includes(
@@ -224,6 +230,214 @@ const EconomySimulator = () => {
     setTechnologyCosts((current) => current.filter((cost) => cost.id !== costId))
   }
 
+  const getExportMeta = () => {
+    const projectLabel = activeProject?.name ?? activeProject?.nombre ?? `Proyecto #${activeProjectId || 'sin-id'}`
+    const versionLabel = latestBudget?.numero_version ? `v${latestBudget.numero_version}` : 'Borrador'
+    const safeSlug = String(projectLabel)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '') || 'proyecto'
+
+    const laborRows = resources.map((resource) => {
+      const hours = Number(resource.hours) || 0
+      const rate = Number(resource.commercialRateMxn) || 0
+      return {
+        label: `${resource.profile} (${resource.name})`,
+        hours,
+        rate,
+        total: hours * rate,
+      }
+    })
+
+    const costRows = technologyCosts.map((cost) => {
+      const unitAmount = Number(cost.amountMxn) || 0
+      const months = cost.frequency === 'monthly'
+        ? (Number(cost.months ?? values.recurringMonths) || 1)
+        : 1
+      return {
+        name: cost.name || 'Sin concepto',
+        frequencyLabel: cost.frequency === 'monthly' ? 'Mensual' : 'Pago único',
+        months,
+        unitAmount,
+        total: unitAmount * months,
+      }
+    })
+
+    const summaryRows = [
+      ['Costo base', Number(calculation.baseCostMxn || 0)],
+      [`Extras (${calculation.extrasPercent}%)`, Number(calculation.extrasMxn || 0)],
+      [`Descuento (${Number(values.discountPercent) || 0}%)`, -Number(calculation.discountMxn || 0)],
+      ['Subtotal', Number(calculation.subtotalMxn || 0)],
+      ['IVA (16%)', Number(calculation.vatMxn || 0)],
+      ['Total con IVA', Number(calculation.totalMxn || 0)],
+      ['Anticipo mínimo obligatorio (30%)', Number(calculation.advanceMxn || 0)],
+      ['Nómina interna estimada', Number(calculation.internalPayrollMxn || 0)],
+      ['Costos tecnológicos', Number(calculation.technologyTotalMxn || 0)],
+      ['Utilidad neta estimada', Number(calculation.netProfitMxn || 0)],
+    ]
+
+    return { projectLabel, versionLabel, safeSlug, laborRows, costRows, summaryRows }
+  }
+
+  const triggerDownload = (blob, filename) => {
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.setAttribute('download', filename)
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+  }
+
+  const handleExportCsv = () => {
+    const { projectLabel, versionLabel, safeSlug, laborRows, costRows, summaryRows } = getExportMeta()
+    const rows = [
+      ['Proyecto', projectLabel],
+      ['Versión presupuesto', versionLabel],
+      ['Moneda base', 'MXN'],
+      ['Moneda vista', currency],
+      ['Factor de complejidad', complexityLabels[values.complexity] ?? values.complexity],
+      [''],
+      ['Perfil / Integrante', 'Horas estimadas', 'Tarifa comercial / h (MXN)', 'Subtotal MO (MXN)'],
+      ...laborRows.map((r) => [r.label, r.hours, r.rate.toFixed(2), r.total.toFixed(2)]),
+      [''],
+      ['Concepto tecnológico', 'Frecuencia', 'Meses', 'Importe unitario (MXN)', 'Total (MXN)'],
+      ...costRows.map((c) => [c.name, c.frequencyLabel, c.months, c.unitAmount.toFixed(2), c.total.toFixed(2)]),
+      [''],
+      ['Resumen económico', 'Monto (MXN)'],
+      ...summaryRows.map(([label, amount]) => [label, amount.toFixed(2)]),
+      ['Margen estimado (%)', `${Number(calculation.marginPercent || 0).toFixed(1)}%`],
+    ]
+
+    const csvContent = rows
+      .map((row) => row.map((cell) => `"${String(cell ?? '').replaceAll('"', '""')}"`).join(','))
+      .join('\n')
+
+    triggerDownload(
+      new Blob([`\uFEFF${csvContent}`], { type: 'text/csv;charset=utf-8;' }),
+      `presupuesto-${safeSlug}-${versionLabel.toLowerCase()}.csv`,
+    )
+  }
+
+  const handleExportExcel = () => {
+    const { projectLabel, versionLabel, safeSlug, laborRows, costRows, summaryRows } = getExportMeta()
+    const htmlTable = `
+      <html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:x="urn:schemas-microsoft-com:office:excel">
+        <head><meta charset="UTF-8" /></head>
+        <body>
+          <h3>${escapeHtml(projectLabel)} (${escapeHtml(versionLabel)})</h3>
+          <table border="1">
+            <tr><th>Perfil / Integrante</th><th>Horas</th><th>Tarifa / h (MXN)</th><th>Subtotal (MXN)</th></tr>
+            ${laborRows.map((r) => `<tr><td>${escapeHtml(r.label)}</td><td>${r.hours}</td><td>${r.rate.toFixed(2)}</td><td>${r.total.toFixed(2)}</td></tr>`).join('')}
+          </table>
+          <br />
+          <table border="1">
+            <tr><th>Concepto tecnológico</th><th>Frecuencia</th><th>Meses</th><th>Unitario (MXN)</th><th>Total (MXN)</th></tr>
+            ${costRows.map((c) => `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.frequencyLabel)}</td><td>${c.months}</td><td>${c.unitAmount.toFixed(2)}</td><td>${c.total.toFixed(2)}</td></tr>`).join('')}
+          </table>
+          <br />
+          <table border="1">
+            <tr><th>Concepto</th><th>Monto (MXN)</th></tr>
+            ${summaryRows.map(([label, amount]) => `<tr><td>${escapeHtml(label)}</td><td>${amount.toFixed(2)}</td></tr>`).join('')}
+          </table>
+        </body>
+      </html>
+    `
+    triggerDownload(
+      new Blob([`\uFEFF${htmlTable}`], { type: 'application/vnd.ms-excel;charset=utf-8;' }),
+      `presupuesto-${safeSlug}-${versionLabel.toLowerCase()}.xls`,
+    )
+  }
+
+  const handlePrint = () => {
+    window.print()
+  }
+
+  const handleExportPdf = () => {
+    const { projectLabel, versionLabel, laborRows, costRows, summaryRows } = getExportMeta()
+    const printWindow = window.open('', '_blank', 'width=900,height=700')
+    if (!printWindow) {
+      window.print()
+      return
+    }
+
+    printWindow.document.write(`
+      <!doctype html>
+      <html lang="es">
+        <head>
+          <meta charset="utf-8" />
+          <title>Presupuesto — ${escapeHtml(projectLabel)}</title>
+          <style>
+            body { font-family: system-ui, -apple-system, sans-serif; color: #111827; padding: 28px; }
+            h1 { margin: 0 0 6px; font-size: 22px; }
+            p { margin: 0 0 20px; color: #4b5563; font-size: 13px; }
+            h2 { font-size: 15px; margin: 22px 0 8px; border-bottom: 1px solid #e5e7eb; padding-bottom: 4px; }
+            table { width: 100%; border-collapse: collapse; font-size: 13px; }
+            th, td { border: 1px solid #e5e7eb; padding: 8px 10px; text-align: left; }
+            th { background: #f9fafb; font-weight: 600; }
+            .num { text-align: right; }
+          </style>
+        </head>
+        <body>
+          <h1>Presupuesto — ${escapeHtml(projectLabel)}</h1>
+          <p>Versión: ${escapeHtml(versionLabel)} · Complejidad: ${escapeHtml(complexityLabels[values.complexity] ?? values.complexity)} · Moneda base: MXN</p>
+          <h2>Mano de obra</h2>
+          <table>
+            <thead><tr><th>Perfil / Integrante</th><th class="num">Horas</th><th class="num">Tarifa / h</th><th class="num">Subtotal</th></tr></thead>
+            <tbody>
+              ${laborRows.map((r) => `<tr><td>${escapeHtml(r.label)}</td><td class="num">${r.hours}</td><td class="num">${escapeHtml(formatCurrency(r.rate, 'MXN'))}</td><td class="num">${escapeHtml(formatCurrency(r.total, 'MXN'))}</td></tr>`).join('')}
+            </tbody>
+          </table>
+          <h2>Costos tecnológicos</h2>
+          <table>
+            <thead><tr><th>Concepto</th><th>Frecuencia</th><th class="num">Meses</th><th class="num">Total</th></tr></thead>
+            <tbody>
+              ${costRows.map((c) => `<tr><td>${escapeHtml(c.name)}</td><td>${escapeHtml(c.frequencyLabel)}</td><td class="num">${c.months}</td><td class="num">${escapeHtml(formatCurrency(c.total, 'MXN'))}</td></tr>`).join('')}
+            </tbody>
+          </table>
+          <h2>Resumen financiero</h2>
+          <table>
+            <thead><tr><th>Concepto</th><th class="num">Importe</th></tr></thead>
+            <tbody>
+              ${summaryRows.map(([label, amount]) => `<tr><td>${escapeHtml(label)}</td><td class="num">${escapeHtml(formatCurrency(amount, 'MXN'))}</td></tr>`).join('')}
+            </tbody>
+          </table>
+        </body>
+      </html>
+    `)
+    printWindow.document.close()
+    printWindow.focus()
+    printWindow.print()
+  }
+
+  const handleCopySummary = async () => {
+    const { projectLabel, versionLabel, summaryRows } = getExportMeta()
+    const lines = [
+      `Presupuesto: ${projectLabel} (${versionLabel})`,
+      ...summaryRows.map(([label, amount]) => `- ${label}: ${formatCurrency(amount, 'MXN')}`),
+      `- Margen estimado: ${Number(calculation.marginPercent || 0).toFixed(1)}%`,
+    ].join('\n')
+
+    try {
+      await navigator.clipboard.writeText(lines)
+      await Swal.fire({
+        icon: 'success',
+        title: 'Resumen copiado',
+        text: 'El desglose del presupuesto se copió al portapapeles.',
+        timer: 1400,
+        showConfirmButton: false,
+      })
+    } catch {
+      await Swal.fire({
+        icon: 'info',
+        title: 'No se pudo copiar automáticamente',
+        text: 'Revisa los permisos del portapapeles en tu navegador.',
+        confirmButtonText: 'Entendido',
+      })
+    }
+  }
+
   const validateScenario = async () => {
     if (values.contingencyEnabled
       && (Number(values.contingencyPercent) < extraPercentageLimits.contingency.min
@@ -296,10 +510,13 @@ const EconomySimulator = () => {
     }
     if (!activeProjectId || !(await validateScenario())) return
 
+    const validProfileIds = new Set(catalogProfiles.map((p) => Number(p.id)))
     const fallbackProfileId = catalogProfiles[0]?.id ?? 1
+    const resolveProfileId = (id) => (validProfileIds.has(Number(id)) ? Number(id) : fallbackProfileId)
+
     const laborRows = resources.length
       ? resources.map((resource) => ({
-        perfil_profesional_id: resource.profileId || fallbackProfileId,
+        perfil_profesional_id: resolveProfileId(resource.profileId),
         horas_estimadas: Number(resource.hours) || 0,
         tarifa_hora_aplicada: Number(resource.commercialRateMxn) || 0,
         moneda_original: resource.currency || 'MXN',
@@ -388,6 +605,62 @@ const EconomySimulator = () => {
         </span>
       </header>
 
+      <section aria-label="Opciones de exportación del presupuesto" className="pm-panel pm-export-toolbar">
+        <div className="pm-panel-heading">
+          <div>
+            <span className="pm-eyebrow">EXPORTACIÓN DE PRESUPUESTO</span>
+            <h2>Elige el formato de salida</h2>
+          </div>
+          <div className="pm-row-actions">
+            <button
+              className="pm-secondary-button pm-small-button"
+              disabled={isLoading || !activeProjectId}
+              onClick={handleExportPdf}
+              type="button"
+            >
+              <i aria-hidden="true" className="fa-solid fa-file-pdf" />
+              PDF
+            </button>
+            <button
+              className="pm-secondary-button pm-small-button"
+              disabled={isLoading || !activeProjectId}
+              onClick={handlePrint}
+              type="button"
+            >
+              <i aria-hidden="true" className="fa-solid fa-print" />
+              Imprimir
+            </button>
+            <button
+              className="pm-secondary-button pm-small-button"
+              disabled={isLoading || !activeProjectId}
+              onClick={handleExportExcel}
+              type="button"
+            >
+              <i aria-hidden="true" className="fa-solid fa-file-excel" />
+              Excel
+            </button>
+            <button
+              className="pm-secondary-button pm-small-button"
+              disabled={isLoading || !activeProjectId}
+              onClick={handleCopySummary}
+              type="button"
+            >
+              <i aria-hidden="true" className="fa-regular fa-copy" />
+              Copiar
+            </button>
+            <button
+              className="pm-secondary-button pm-small-button"
+              disabled={isLoading || !activeProjectId}
+              onClick={handleExportCsv}
+              type="button"
+            >
+              <i aria-hidden="true" className="fa-solid fa-file-csv" />
+              CSV
+            </button>
+          </div>
+        </div>
+      </section>
+
       {isProjectClosed && (
         <div className="pm-closed-notice" role="status">
           <i className="fa-solid fa-lock" /> El proyecto está cerrado; el simulador económico está en modo de solo lectura.
@@ -397,183 +670,169 @@ const EconomySimulator = () => {
       <div className="pm-economy-layout">
         <div className="pm-economy-form-column">
           <fieldset className="pm-economy-fieldset" disabled={isProjectClosed}>
-          <section className="pm-panel pm-economy-panel">
-            <div className="pm-panel-heading">
-              <div><span className="pm-eyebrow">COSTO DE MANO DE OBRA</span><h2>Perfiles y horas estimadas</h2></div>
-            </div>
-            {resources.length ? (
-              <div className="pm-resource-list">
-                {resources.map((resource) => (
-                  <div className="pm-resource-row" key={resource.id}>
-                    <div className="pm-resource-profile">
-                      <strong>{resource.profile}</strong>
-                      <small>{resource.name} · Comercial {formatCurrency(resource.commercialRateMxn, 'MXN')}/h</small>
+            <section className="pm-panel pm-economy-panel">
+              <div className="pm-panel-heading">
+                <div><span className="pm-eyebrow">COSTO DE MANO DE OBRA</span><h2>Perfiles y horas estimadas</h2></div>
+              </div>
+              {resources.length ? (
+                <div className="pm-resource-list">
+                  {resources.map((resource) => (
+                    <div className="pm-resource-row" key={resource.id}>
+                      <div className="pm-resource-profile">
+                        <strong>{resource.profile}</strong>
+                        <small>{resource.name} · Comercial {formatCurrency(resource.commercialRateMxn, 'MXN')}/h</small>
+                      </div>
+                      <label className="pm-compact-field">
+                        <span>Horas</span>
+                        <input min="0" onChange={(event) => updateResourceHours(resource.id, event.target.value)} type="number" value={resource.hours} />
+                      </label>
                     </div>
-                    <label className="pm-compact-field">
-                      <span>Horas</span>
-                      <input min="0" onChange={(event) => updateResourceHours(resource.id, event.target.value)} type="number" value={resource.hours} />
+                  ))}
+                </div>
+              ) : <p className="pm-empty-inline">Asigna perfiles técnicos en Proyectos y Equipos para estimar la mano de obra.</p>}
+              <label className="pm-form-field pm-complexity-field">
+                <span>Factor de complejidad</span>
+                <select name="complexity" onChange={handleChange} value={values.complexity}>
+                  {Object.entries(complexityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+            </section>
+
+            <section className="pm-panel pm-economy-panel">
+              <div className="pm-panel-heading">
+                <div><span className="pm-eyebrow">COSTOS TECNOLÓGICOS</span><h2>Licencias, servicios e infraestructura</h2></div>
+                <button className="pm-secondary-button pm-small-button" onClick={addTechnologyCost} type="button">
+                  <i className="fa-solid fa-plus" /> Agregar costo
+                </button>
+              </div>
+              <label className="pm-form-field pm-months-field">
+                <span>Duración predeterminada para nuevos costos recurrentes (meses)</span>
+                <input min="1" name="recurringMonths" onChange={handleChange} type="number" value={values.recurringMonths} />
+              </label>
+              <div className="pm-technology-list">
+                {technologyCosts.map((cost) => (
+                  <div className="pm-technology-row" key={cost.id}>
+                    <label className="pm-compact-field pm-technology-name">
+                      <span>Concepto</span>
+                      <input onChange={(event) => updateTechnologyCost(cost.id, 'name', event.target.value)} placeholder="Nombre del costo" value={cost.name} />
                     </label>
+                    <label className="pm-compact-field">
+                      <span>Importe (MXN)</span>
+                      <input min="0" onChange={(event) => updateTechnologyCost(cost.id, 'amountMxn', event.target.value)} type="number" value={cost.amountMxn} />
+                    </label>
+                    <label className="pm-compact-field">
+                      <span>Frecuencia</span>
+                      <select onChange={(event) => updateTechnologyCost(cost.id, 'frequency', event.target.value)} value={cost.frequency}>
+                        <option value="one_time">Pago único</option>
+                        <option value="monthly">Mensual</option>
+                      </select>
+                    </label>
+                    <label className="pm-compact-field">
+                      <span>Meses</span>
+                      <input
+                        disabled={cost.frequency !== 'monthly'}
+                        min="1"
+                        onChange={(event) => updateTechnologyCost(cost.id, 'months', event.target.value)}
+                        type="number"
+                        value={cost.months ?? values.recurringMonths}
+                      />
+                    </label>
+                    <button aria-label={`Eliminar ${cost.name || 'costo'}`} className="pm-icon-button pm-icon-button--danger" onClick={() => removeTechnologyCost(cost.id)} type="button">
+                      <i className="fa-solid fa-trash" />
+                    </button>
                   </div>
                 ))}
+                {!technologyCosts.length && <p className="pm-empty-inline">Agrega costos tecnológicos para incluirlos en el cálculo.</p>}
               </div>
-            ) : <p className="pm-empty-inline">Asigna perfiles técnicos en Proyectos y Equipos para estimar la mano de obra.</p>}
-            <label className="pm-form-field pm-complexity-field">
-              <span>Factor de complejidad</span>
-              <select name="complexity" onChange={handleChange} value={values.complexity}>
-                {Object.entries(complexityLabels).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
-              </select>
-            </label>
-          </section>
+            </section>
 
-          <section className="pm-panel pm-economy-panel">
-            <div className="pm-panel-heading">
-              <div><span className="pm-eyebrow">COSTOS TECNOLÓGICOS</span><h2>Licencias, servicios e infraestructura</h2></div>
-              <button className="pm-secondary-button pm-small-button" onClick={addTechnologyCost} type="button">
-                <i className="fa-solid fa-plus" /> Agregar costo
-              </button>
-            </div>
-            <label className="pm-form-field pm-months-field">
-              <span>Duración predeterminada para nuevos costos recurrentes (meses)</span>
-              <input min="1" name="recurringMonths" onChange={handleChange} type="number" value={values.recurringMonths} />
-            </label>
-            <div className="pm-technology-list">
-              {technologyCosts.map((cost) => (
-                <div className="pm-technology-row" key={cost.id}>
-                  <label className="pm-compact-field pm-technology-name">
-                    <span>Concepto</span>
-                    <input onChange={(event) => updateTechnologyCost(cost.id, 'name', event.target.value)} placeholder="Nombre del costo" value={cost.name} />
-                  </label>
-                  <label className="pm-compact-field">
-                    <span>Importe (MXN)</span>
-                    <input min="0" onChange={(event) => updateTechnologyCost(cost.id, 'amountMxn', event.target.value)} type="number" value={cost.amountMxn} />
-                  </label>
-                  <label className="pm-compact-field">
-                    <span>Frecuencia</span>
-                    <select onChange={(event) => updateTechnologyCost(cost.id, 'frequency', event.target.value)} value={cost.frequency}>
-                      <option value="one_time">Pago único</option>
-                      <option value="monthly">Mensual</option>
-                    </select>
-                  </label>
-                  <label className="pm-compact-field">
-                    <span>Meses</span>
-                    <input
-                      disabled={cost.frequency !== 'monthly'}
-                      min="1"
-                      onChange={(event) => updateTechnologyCost(cost.id, 'months', event.target.value)}
-                      type="number"
-                      value={cost.months ?? values.recurringMonths}
-                    />
-                  </label>
-                  <button aria-label={`Eliminar ${cost.name || 'costo'}`} className="pm-icon-button pm-icon-button--danger" onClick={() => removeTechnologyCost(cost.id)} type="button">
-                    <i className="fa-solid fa-trash" />
-                  </button>
-                </div>
-              ))}
-              {!technologyCosts.length && <p className="pm-empty-inline">Agrega costos tecnológicos para incluirlos en el cálculo.</p>}
-            </div>
-          </section>
+            <section className="pm-panel pm-economy-panel">
+              <div className="pm-panel-heading">
+                <div><span className="pm-eyebrow">AJUSTES COMERCIALES</span><h2>Extras y descuentos</h2></div>
+              </div>
+              <div className="pm-extra-options">
+                <label className={`pm-extra-option${values.contingencyEnabled ? ' pm-extra-option--active' : ''}`}>
+                  <input checked={values.contingencyEnabled} onChange={updateToggle('contingencyEnabled')} type="checkbox" />
+                  <span className="pm-extra-copy"><strong>Contingencia / Riesgo</strong><small>Entre 10% y 20%</small></span>
+                  <input
+                    aria-label="Porcentaje de contingencia"
+                    disabled={!values.contingencyEnabled}
+                    max={extraPercentageLimits.contingency.max}
+                    min={extraPercentageLimits.contingency.min}
+                    name="contingencyPercent"
+                    onChange={handleChange}
+                    type="number"
+                    value={values.contingencyPercent}
+                  />
+                </label>
 
-          <section className="pm-panel pm-economy-panel">
-            <div className="pm-panel-heading">
-              <div><span className="pm-eyebrow">AJUSTES COMERCIALES</span><h2>Extras y descuentos</h2></div>
-            </div>
-            <div className="pm-extra-options">
-              <label className={`pm-extra-option${values.contingencyEnabled ? ' pm-extra-option--active' : ''}`}>
-                <input checked={values.contingencyEnabled} onChange={updateToggle('contingencyEnabled')} type="checkbox" />
-                <span className="pm-extra-copy"><strong>Contingencia / Riesgo</strong><small>Entre 10% y 20%</small></span>
-                <input
-                  aria-label="Porcentaje de contingencia"
-                  disabled={!values.contingencyEnabled}
-                  max="20"
-                  min="10"
-                  name="contingencyPercent"
-                  onChange={handleChange}
-                  type="number"
-                  value={values.contingencyPercent}
-                />
+                <label className={`pm-extra-option${values.urgencyEnabled ? ' pm-extra-option--active' : ''}`}>
+                  <input checked={values.urgencyEnabled} onChange={updateToggle('urgencyEnabled')} type="checkbox" />
+                  <span className="pm-extra-copy"><strong>Cargo de urgencia</strong><small>Entre 15% y 25%</small></span>
+                  <input
+                    aria-label="Porcentaje de urgencia"
+                    disabled={!values.urgencyEnabled}
+                    max={extraPercentageLimits.urgency.max}
+                    min={extraPercentageLimits.urgency.min}
+                    name="urgencyPercent"
+                    onChange={handleChange}
+                    type="number"
+                    value={values.urgencyPercent}
+                  />
+                </label>
+
+                <label className={`pm-extra-option${values.administrativeEnabled ? ' pm-extra-option--active' : ''}`}>
+                  <input checked={values.administrativeEnabled} onChange={updateToggle('administrativeEnabled')} type="checkbox" />
+                  <span className="pm-extra-copy"><strong>Gestión administrativa</strong><small>Recargo operativo</small></span>
+                </label>
+              </div>
+
+              <label className="pm-form-field pm-discount-field">
+                <span>Descuento comercial (%)</span>
+                <input max="100" min="0" name="discountPercent" onChange={handleChange} type="number" value={values.discountPercent} />
               </label>
-              <label className={`pm-extra-option${values.urgencyEnabled ? ' pm-extra-option--active' : ''}`}>
-                <input checked={values.urgencyEnabled} onChange={updateToggle('urgencyEnabled')} type="checkbox" />
-                <span className="pm-extra-copy"><strong>Urgencia / Fast-Track</strong><small>Entre 15% y 25%</small></span>
-                <input
-                  aria-label="Porcentaje de urgencia"
-                  disabled={!values.urgencyEnabled}
-                  max="25"
-                  min="15"
-                  name="urgencyPercent"
-                  onChange={handleChange}
-                  type="number"
-                  value={values.urgencyPercent}
-                />
-              </label>
-              <label className={`pm-extra-option${values.administrativeEnabled ? ' pm-extra-option--active' : ''}`}>
-                <input checked={values.administrativeEnabled} onChange={updateToggle('administrativeEnabled')} type="checkbox" />
-                <span className="pm-extra-copy"><strong>Gastos administrativos</strong><small>Porcentaje fijo de 5%</small></span>
-                <span className="pm-fixed-percent">5%</span>
-              </label>
-            </div>
-            <label className="pm-form-field pm-discount-field">
-              <span>Descuento comercial (%)</span>
-              <input max="100" min="0" name="discountPercent" onChange={handleChange} type="number" value={values.discountPercent} />
-            </label>
-            {justificationRequired && (
-              <label className="pm-form-field pm-justification-field">
-                <span>Justificación obligatoria</span>
+
+              <label className="pm-form-field">
+                <span>Justificación / supuestos {justificationRequired ? '(obligatoria)' : '(opcional)'}</span>
                 <textarea
                   aria-invalid={Boolean(errors.justification)}
                   name="justification"
                   onChange={handleChange}
-                  placeholder="Explica el motivo comercial de los extras o del descuento…"
+                  placeholder="Explica supuestos comerciales, contingencias o descuentos aplicados..."
                   rows="3"
                   value={values.justification}
                 />
                 {errors.justification && <small className="pm-field-error">{errors.justification}</small>}
-                <small>Requerida cuando los extras superan 30% o el descuento supera 15%.</small>
               </label>
-            )}
-          </section>
-          <button className="pm-primary-button pm-save-scenario" disabled={isLoading || isSaving || !activeProjectId || isProjectClosed} onClick={handleSaveScenario} type="button">
-            <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
-            {isSaving ? 'Guardando simulación…' : 'Guardar escenario'}
-          </button>
+
+              <div className="pm-modal-actions">
+                <button className="pm-primary-button" disabled={isSaving || !activeProjectId} onClick={handleSaveScenario} type="button">
+                  <i className={`fa-solid ${isSaving ? 'fa-spinner fa-spin' : 'fa-floppy-disk'}`} />
+                  {isSaving ? 'Guardando…' : 'Guardar nueva versión'}
+                </button>
+              </div>
+            </section>
           </fieldset>
         </div>
 
-        <aside className="pm-economy-results">
-          <section aria-busy={isLoading} className="pm-panel pm-total-panel">
-            <span className="pm-eyebrow">COTIZACIÓN ESTIMADA</span>
-            <span className="pm-total-label">Total con IVA</span>
-            <strong className="pm-total-value">{isLoading ? '—' : formatCurrency(calculation.totalMxn, 'MXN')}</strong>
-            <span className="pm-total-converted">Total en {currency}: {formatCurrency(calculation.totalMxn, 'MXN')}</span>
-            <div className="pm-total-divider" />
-            <div className="pm-result-line"><span>Costo base</span><strong>{formatCurrency(calculation.baseCostMxn, 'MXN')}</strong></div>
-            <div className="pm-result-line"><span>Extras ({calculation.extrasPercent}%)</span><strong>{formatCurrency(calculation.extrasMxn, 'MXN')}</strong></div>
-            <div className="pm-result-line"><span>Descuento ({Number(values.discountPercent) || 0}%)</span><strong className="pm-value-negative">−{formatCurrency(calculation.discountMxn, 'MXN')}</strong></div>
-            <div className="pm-result-line"><span>Subtotal</span><strong>{formatCurrency(calculation.subtotalMxn, 'MXN')}</strong></div>
-            <div className="pm-result-line"><span>IVA (16%)</span><strong>{formatCurrency(calculation.vatMxn, 'MXN')}</strong></div>
-            <div className="pm-result-line pm-result-line--total"><span>Total</span><strong>{formatCurrency(calculation.totalMxn, 'MXN')}</strong></div>
-            <div className="pm-advance-callout">
-              <span><i className="fa-solid fa-hand-holding-dollar" /> Anticipo mínimo obligatorio (30%)</span>
-              <strong>{formatCurrency(calculation.advanceMxn, 'MXN')}</strong>
-            </div>
-          </section>
-
-          <section className="pm-panel pm-profit-panel">
+        <aside className="pm-economy-summary-column">
+          <section className="pm-panel pm-summary-panel">
             <div className="pm-panel-heading">
-              <div><span className="pm-eyebrow">ANÁLISIS DE RENTABILIDAD</span><h2>Doble tarifa</h2></div>
-              <span className="pm-profit-icon"><i className="fa-solid fa-scale-balanced" /></span>
+              <div><span className="pm-eyebrow">RESUMEN ECONÓMICO</span><h2>Cotización estimada</h2></div>
             </div>
-            <div className="pm-result-line"><span>Ingreso comercial (subtotal)</span><strong>{formatCurrency(calculation.subtotalMxn, 'MXN')}</strong></div>
-            <div className="pm-result-line"><span>Nómina interna estimada</span><strong>{formatCurrency(calculation.internalPayrollMxn, 'MXN')}</strong></div>
-            <div className="pm-result-line"><span>Costos tecnológicos</span><strong>{formatCurrency(calculation.technologyTotalMxn, 'MXN')}</strong></div>
-            <div className="pm-profit-total">
-              <span>Utilidad neta estimada</span>
-              <strong className={calculation.netProfitMxn < 0 ? 'pm-value-negative' : ''}>{formatCurrency(calculation.netProfitMxn, 'MXN')}</strong>
-              <small>Margen estimado: {calculation.marginPercent.toFixed(1)}% · IVA excluido</small>
-            </div>
-            <p className="pm-finance-note">
-              La nómina interna usa horas estimadas × tarifa interna. Costos y cálculos base se guardan en MXN; la vista actual es {currency}.
-            </p>
+            <dl className="pm-summary-list">
+              <div><dt>Costo base</dt><dd>{formatCurrency(calculation.baseCostMxn, currency)}</dd></div>
+              <div><dt>Extras ({calculation.extrasPercent}%)</dt><dd>{formatCurrency(calculation.extrasMxn, currency)}</dd></div>
+              <div><dt>Descuento ({Number(values.discountPercent) || 0}%)</dt><dd>-{formatCurrency(calculation.discountMxn, currency)}</dd></div>
+              <div><dt>Subtotal</dt><dd>{formatCurrency(calculation.subtotalMxn, currency)}</dd></div>
+              <div><dt>IVA (16%)</dt><dd>{formatCurrency(calculation.vatMxn, currency)}</dd></div>
+              <div className="pm-summary-total"><dt>Total con IVA</dt><dd>{formatCurrency(calculation.totalMxn, currency)}</dd></div>
+              <div><dt>Anticipo mínimo (30%)</dt><dd>{formatCurrency(calculation.advanceMxn, currency)}</dd></div>
+              <div><dt>Nómina interna</dt><dd>{formatCurrency(calculation.internalPayrollMxn, currency)}</dd></div>
+              <div><dt>Costos tecnológicos</dt><dd>{formatCurrency(calculation.technologyTotalMxn, currency)}</dd></div>
+              <div><dt>Utilidad neta</dt><dd>{formatCurrency(calculation.netProfitMxn, currency)}</dd></div>
+              <div><dt>Margen estimado</dt><dd>{Number(calculation.marginPercent || 0).toFixed(1)}%</dd></div>
+            </dl>
           </section>
         </aside>
       </div>
