@@ -63,30 +63,35 @@ class PmProyectoController extends Controller
     public function store(Request $request): JsonResponse
     {
         $datos = $request->validate([
-            'codigo'                   => ['required', 'string', 'max:50', 'unique:proyectos,codigo'],
-            'nombre'                   => ['required', 'string', 'max:200'],
-            'descripcion'              => ['nullable', 'string'],
-            'objetivo'                 => ['nullable', 'string'],
+            'codigo'                   => ['required', 'string', 'max:30', 'unique:proyectos,codigo'],
+            'nombre'                   => ['required', 'string', 'max:180'],
+            'descripcion'              => ['required', 'string'],
+            'objetivo'                 => ['required', 'string'],
             'nombre_cliente'           => ['required', 'string', 'max:150'],
             'organizacion_cliente'     => ['nullable', 'string', 'max:150'],
-            'alcance'                  => ['nullable', 'string'],
+            'alcance'                  => ['required', 'string'],
             'requerimientos'           => ['nullable', 'string'],
             'supuestos'                => ['nullable', 'string'],
             'restricciones'            => ['nullable', 'string'],
             'criterios_aceptacion'     => ['nullable', 'string'],
             'tecnologias'              => ['nullable', 'array'],
             'url_repositorio'          => ['nullable', 'url', 'max:255'],
-            'fecha_inicio_programada'  => ['nullable', 'date'],
-            'fecha_fin_programada'     => ['nullable', 'date', 'after_or_equal:fecha_inicio_programada'],
+            'fecha_inicio_programada'  => ['required', 'date'],
+            'fecha_fin_programada'     => ['required', 'date', 'after_or_equal:fecha_inicio_programada'],
             'prioridad'                => ['nullable', 'in:baja,media,alta,critica'],
         ]);
 
         $proyecto = Proyecto::create([
             ...$datos,
-            'project_manager_id' => $request->user()->id,
-            'creado_por'         => $request->user()->id,
-            'estado'             => 'planeacion',
-            'prioridad'          => $datos['prioridad'] ?? 'media',
+            'descripcion'             => trim((string) ($datos['descripcion'] ?? 'Sin descripción inicial')),
+            'objetivo'                => trim((string) ($datos['objetivo'] ?? 'Sin objetivo definido')),
+            'alcance'                 => trim((string) ($datos['alcance'] ?? $datos['descripcion'] ?? 'Por definir')),
+            'fecha_inicio_programada' => $datos['fecha_inicio_programada'] ?? now()->toDateString(),
+            'fecha_fin_programada'    => $datos['fecha_fin_programada'] ?? now()->addMonth()->toDateString(),
+            'project_manager_id'      => $request->user()->id,
+            'creado_por'              => $request->user()->id,
+            'estado'                  => 'planeacion',
+            'prioridad'               => $datos['prioridad'] ?? 'media',
         ]);
 
         AuditoriaService::registrar(

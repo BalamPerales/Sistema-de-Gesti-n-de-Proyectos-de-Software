@@ -21,6 +21,7 @@ const emptyProjectForm = {
   organizacion_cliente: '',
   descripcion: '',
   objetivo: '',
+  alcance: '',
   prioridad: 'media',
   fecha_inicio_programada: '',
   fecha_fin_programada: '',
@@ -384,11 +385,20 @@ const PmProjectsTeams = () => {
 
   const handleCreateProject = async (event) => {
     event.preventDefault()
-    if (!projectForm.codigo.trim() || !projectForm.nombre.trim() || !projectForm.nombre_cliente.trim()) {
+    if (
+      !projectForm.codigo.trim()
+      || !projectForm.nombre.trim()
+      || !projectForm.nombre_cliente.trim()
+      || !projectForm.descripcion.trim()
+      || !projectForm.objetivo.trim()
+      || !projectForm.alcance.trim()
+      || !projectForm.fecha_inicio_programada
+      || !projectForm.fecha_fin_programada
+    ) {
       await Swal.fire({
         icon: 'warning',
         title: 'Campos obligatorios',
-        text: 'Completa el código, el nombre del proyecto y el nombre del cliente.',
+        text: 'Completa código, nombre, cliente, objetivo, descripción, alcance y fechas programadas.',
         confirmButtonText: 'Entendido',
       })
       return
@@ -402,8 +412,9 @@ const PmProjectsTeams = () => {
         nombre: projectForm.nombre.trim(),
         nombre_cliente: projectForm.nombre_cliente.trim(),
         organizacion_cliente: projectForm.organizacion_cliente.trim() || null,
-        descripcion: projectForm.descripcion.trim() || null,
-        objetivo: projectForm.objetivo.trim() || null,
+        descripcion: projectForm.descripcion.trim(),
+        objetivo: projectForm.objetivo.trim(),
+        alcance: projectForm.alcance.trim(),
         prioridad: projectForm.prioridad || 'media',
         fecha_inicio_programada: projectForm.fecha_inicio_programada || null,
         fecha_fin_programada: projectForm.fecha_fin_programada || null,
@@ -806,20 +817,24 @@ const PmProjectsTeams = () => {
                   </select>
                 </label>
                 <label className="pm-form-field">
-                  <span>Fecha inicio programada</span>
-                  <input name="fecha_inicio_programada" onChange={handleProjectFieldChange} type="date" value={projectForm.fecha_inicio_programada} />
+                  <span>Fecha inicio programada *</span>
+                  <input name="fecha_inicio_programada" onChange={handleProjectFieldChange} required type="date" value={projectForm.fecha_inicio_programada} />
                 </label>
                 <label className="pm-form-field">
-                  <span>Fecha fin programada</span>
-                  <input name="fecha_fin_programada" onChange={handleProjectFieldChange} type="date" value={projectForm.fecha_fin_programada} />
+                  <span>Fecha fin programada *</span>
+                  <input min={projectForm.fecha_inicio_programada || undefined} name="fecha_fin_programada" onChange={handleProjectFieldChange} required type="date" value={projectForm.fecha_fin_programada} />
                 </label>
                 <label className="pm-form-field">
-                  <span>Objetivo</span>
-                  <input name="objetivo" onChange={handleProjectFieldChange} placeholder="Objetivo principal" type="text" value={projectForm.objetivo} />
+                  <span>Objetivo *</span>
+                  <input name="objetivo" onChange={handleProjectFieldChange} placeholder="Objetivo principal del proyecto" required type="text" value={projectForm.objetivo} />
                 </label>
                 <label className="pm-form-field" style={{ gridColumn: '1 / -1' }}>
-                  <span>Descripción</span>
-                  <textarea name="descripcion" onChange={handleProjectFieldChange} placeholder="Alcance o resumen inicial…" rows="3" value={projectForm.descripcion} />
+                  <span>Descripción *</span>
+                  <textarea name="descripcion" onChange={handleProjectFieldChange} placeholder="Resumen general del proyecto…" required rows="2" value={projectForm.descripcion} />
+                </label>
+                <label className="pm-form-field" style={{ gridColumn: '1 / -1' }}>
+                  <span>Alcance *</span>
+                  <textarea name="alcance" onChange={handleProjectFieldChange} placeholder="Entregables, módulos y límites incluidos en el proyecto…" required rows="3" value={projectForm.alcance} />
                 </label>
               </div>
               <div className="pm-form-actions">
