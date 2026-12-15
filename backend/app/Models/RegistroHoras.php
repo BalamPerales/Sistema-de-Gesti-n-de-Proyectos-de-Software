@@ -25,6 +25,11 @@ class RegistroHoras extends Model
         'comentarios_revision',
     ];
 
+    protected $appends = [
+        'horas',
+        'observaciones_revision',
+    ];
+
     protected function casts(): array
     {
         return [
@@ -32,6 +37,16 @@ class RegistroHoras extends Model
             'horas_trabajadas' => 'decimal:2',
             'revisado_en' => 'datetime',
         ];
+    }
+
+    public function getHorasAttribute(): float
+    {
+        return round((float) $this->horas_trabajadas, 2);
+    }
+
+    public function getObservacionesRevisionAttribute(): ?string
+    {
+        return $this->comentarios_revision;
     }
 
     public function proyecto(): BelongsTo

@@ -19,9 +19,11 @@ const readStoredSession = () => {
 
   if (!storedSession?.user || !normalizeRole(storedSession.user.role)) {
     window.sessionStorage.removeItem('sgp-auth-session')
+    setAuthToken(null)
     return { user: null, token: null }
   }
 
+  setAuthToken(storedSession.token)
   return storedSession
 }
 
@@ -61,6 +63,7 @@ const AuthProvider = ({ children }) => {
       name: account.name ?? account.nombre ?? account.email ?? 'Usuario',
     }
 
+    setAuthToken(token)
     setSession({ user: normalizedUser, token })
     return normalizedUser
   }
@@ -123,6 +126,8 @@ const AuthProvider = ({ children }) => {
   }
 
   const logout = () => {
+    setAuthToken(null)
+    window.sessionStorage.removeItem('sgp-active-project-id')
     setSession({ user: null, token: null })
   }
 
@@ -130,6 +135,7 @@ const AuthProvider = ({ children }) => {
     <AuthContext.Provider
       value={{
         user: session.user,
+        token: session.token,
         isAuthenticated: Boolean(session.user),
         isLoading,
         login,

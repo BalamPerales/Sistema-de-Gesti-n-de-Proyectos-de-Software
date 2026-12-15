@@ -169,7 +169,11 @@ class PmEntregableController extends Controller
         abort_if($proyecto->project_manager_id !== $request->user()->id, 403);
 
         $registros = $proyecto->registrosHoras()
-            ->with(['usuario:id,nombre,email', 'entregable:id,titulo'])
+            ->with([
+                'usuario:id,nombre,email',
+                'entregable:id,titulo,avance_reportado,avance_validado',
+                'perfilProfesional:id,codigo,nombre',
+            ])
             ->latest('fecha_trabajo')
             ->paginate(20);
 

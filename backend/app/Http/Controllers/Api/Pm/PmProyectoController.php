@@ -117,7 +117,10 @@ class PmProyectoController extends Controller
             'miembros.usuario:id,nombre,email',
             'miembros.perfilProfesional:id,codigo,nombre',
             'invitacionesCliente',
-            'entregables.responsable:id,nombre,email',
+            'entregables' => fn ($query) => $query
+                ->with('responsable:id,nombre,email')
+                ->withSum(['registrosHoras as horas_aprobadas' => fn ($q) => $q->where('estado_aprobacion', 'aprobado')], 'horas_trabajadas')
+                ->withSum(['registrosHoras as horas_pendientes' => fn ($q) => $q->where('estado_aprobacion', 'pendiente')], 'horas_trabajadas'),
             'presupuestos.partidasManoObra.perfilProfesional',
             'presupuestos.partidasCosto',
             'presupuestos.condicionesPago',

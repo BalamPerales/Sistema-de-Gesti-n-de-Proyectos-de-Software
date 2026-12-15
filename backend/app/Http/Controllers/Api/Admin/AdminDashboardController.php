@@ -1,15 +1,15 @@
 <?php
 
-namespace AppHttpControllersApiAdmin;
+namespace App\Http\Controllers\Api\Admin;
 
-use AppHttpControllersController;
-use AppModelsBitacoraAuditoria;
-use AppModelsProyecto;
-use AppModelsRol;
-use AppModelsUsuario;
-use CarbonCarbon;
-use IlluminateHttpJsonResponse;
-use IlluminateSupportFacadesDB;
+use App\Http\Controllers\Controller;
+use App\Models\BitacoraAuditoria;
+use App\Models\Proyecto;
+use App\Models\Rol;
+use App\Models\Usuario;
+use Carbon\Carbon;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Support\Facades\DB;
 
 class AdminDashboardController extends Controller
 {
